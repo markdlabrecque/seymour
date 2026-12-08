@@ -28,6 +28,7 @@ pub fn configure() -> ApplicationBuilder {
         })
 }
 
+#[must_use]
 pub fn create() -> Application {
     configure().create()
 }
