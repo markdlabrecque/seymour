@@ -29,10 +29,6 @@ exceptions = [
     { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
-[licenses.private]
-# seymour itself is `publish = false` and carries no licence field.
-ignore = true
-
 [bans]
 # The framework pulls in a large tree with unavoidable duplicates; report them
 # without failing.
