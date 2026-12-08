@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-for tool in cargo-deny cargo-shear; do
+for tool in cargo-deny cargo-shear node npm; do
     if ! command -v "$tool" >/dev/null; then
         echo "error: $tool is not installed; see AGENTS.md" >&2
         exit 1
@@ -22,6 +22,22 @@ cargo clippy --all-targets --locked -- -D warnings
 
 step "Docs (rustdoc, warnings denied)"
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+
+# npm refuses to run on a Node other than the one pinned in package.json's devEngines.
+step "Frontend install (npm ci, lockfile only, no install scripts)"
+npm ci --ignore-scripts --no-audit --no-fund
+
+step "Frontend format, lint and types (vp check, warnings denied)"
+npm run --silent check
+
+step "Frontend types (tsc, strict)"
+npm run --silent types:check
+
+step "Frontend build"
+npm run --silent build
+
+step "Frontend advisories (npm audit)"
+npm audit
 
 step "Tests"
 cargo test --locked

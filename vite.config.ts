@@ -9,12 +9,20 @@ export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        // Setting `plugins` replaces Oxlint's defaults, so the default set is listed too.
+        plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'react', 'jsx-a11y'],
+        rules: {
+            'react/rules-of-hooks': 'error',
+            'react/exhaustive-deps': 'error',
+            'typescript/no-explicit-any': 'error',
+        },
     },
     fmt: {
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        // TOML belongs to the Rust side (Cargo.toml, deny.toml, rust-toolchain.toml); keep its hand layout.
+        ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
