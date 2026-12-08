@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs every guardrail. CI runs this same script; a pass here should mean a pass there.
+# The tests need PostgreSQL: DATABASE_URL, or .env, must point at a reachable server.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+for tool in cargo-deny cargo-shear; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "error: $tool is not installed; see AGENTS.md" >&2
+        exit 1
+    fi
+done
+
+step() { printf '\n==> %s\n' "$*"; }
+
+step "Format"
+cargo fmt --all --check
+
+step "Lint (clippy, warnings denied)"
+cargo clippy --all-targets --locked -- -D warnings
+
+step "Docs (rustdoc, warnings denied)"
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+
+step "Tests"
+cargo test --locked
+
+step "Dependency policy (cargo-deny)"
+cargo deny --locked check
+
+step "Unused dependencies (cargo-shear)"
+cargo shear --deny-warnings --locked
+
+printf '\nAll checks passed.\n'

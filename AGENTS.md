@@ -16,10 +16,20 @@ Seymour is a headless CMS built on Laravel for Rust, served as a JSON API. It ha
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
+- Run every check before you commit: `scripts/check` (format, clippy, rustdoc, tests, cargo-deny, cargo-shear). CI runs the same script as the `Check` job.
+- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`). Tests need PostgreSQL at `DATABASE_URL`.
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
+- Lint Rust: `cargo clippy --all-targets -- -D warnings`
 - Format Rust: `cargo fmt`
+- One-time tool setup: `cargo install --locked cargo-deny@0.22.3 cargo-shear@1.14.1` (versions match CI).
+
+## Guardrails
+
+- The toolchain is pinned in `rust-toolchain.toml`; `rust-version` in `Cargo.toml` is the framework's MSRV. Bump either deliberately, in its own commit.
+- Lints live in `Cargo.toml` `[lints]`. Don't weaken them globally. To relax one, use `#[expect(lint, reason = "...")]` on the smallest item that needs it; `#[allow]` is itself linted.
+- Don't use `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or `println!` in application code; return `laravel::Result` and use `tracing`. In tests, prefer returning `laravel::Result<()>` with `?`; add a scoped `#[expect(...)]` only where that doesn't fit.
+- `unsafe` is forbidden.
+- Adding a dependency: use `cargo add`, keep `Cargo.lock` committed, and expect `scripts/check` to reject unused crates, non-crates.io sources and licences outside `deny.toml`'s allow list. Change `deny.toml` only with a stated reason.
 
 ## Conventions
 
