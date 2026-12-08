@@ -1,0 +1,6 @@
+# Pinned so local runs and CI lint with the same rustc, clippy and rustfmt.
+# Bump deliberately; keep Cargo.toml's rust-version at the framework's MSRV.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -2,3 +2,7 @@
 .env.*
 !.env.example
 .DS_Store
+
+# Rust
+/target
+/.cargo/config.local.toml
