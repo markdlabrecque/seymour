@@ -6,10 +6,3 @@
 # Rust
 /target
 /.cargo/config.local.toml
-
-# Node and Vite (starter frontend)
-/node_modules
-/.vite
-/public/build
-/public/hot
-/bootstrap/ssr
