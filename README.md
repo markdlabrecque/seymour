@@ -1,5 +1,25 @@
 # Seymour
 
+## Local development
+
+Seymour runs its own PostgreSQL in Docker, defined in [compose.yaml](compose.yaml). The container is `seymour-postgres` and it listens on `127.0.0.1:5433`, so it can run next to any other PostgreSQL on 5432. CI uses the same `postgres:18-alpine` image.
+
+```sh
+docker compose up -d --wait          # start the database and wait until it is healthy
+cp .env.example .env                 # DATABASE_URL already points at 127.0.0.1:5433
+cargo run -- key:generate            # set APP_KEY
+cargo run -- migrate                 # create the tables
+cargo run -- user:create --name "Ada" --email ada@example.com   # asks for a password
+npm install
+npm run dev                          # server, queue worker and Vite, at http://localhost:8000
+```
+
+Use `laravel <command>` in place of `cargo run -- <command>` if you have the `laravel` CLI installed. Without a `.env`, the app assumes production and `migrate` refuses to run.
+
+`scripts/check` and `cargo test` use the same database. Each test creates its own `laravel_N` database alongside `laravel`.
+
+To stop the database, run `docker compose stop`. Your data stays in the named volume `seymour-postgres` and comes back with `docker compose up -d`. To wipe it, run `docker compose down -v`, which removes the container and the volume, then run the migrations again.
+
 ## Licence
 
 Seymour is licensed under the MIT License. See [LICENSE](LICENSE).

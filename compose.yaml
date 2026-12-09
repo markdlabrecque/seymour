@@ -1,0 +1,24 @@
+# Seymour's local development database. Matches the PostgreSQL image CI uses.
+# Published on 5433 so it does not clash with another PostgreSQL on 5432.
+name: seymour
+
+services:
+    postgres:
+        image: postgres:18-alpine
+        container_name: seymour-postgres
+        environment:
+            POSTGRES_PASSWORD: password
+            POSTGRES_DB: laravel
+        ports:
+            - '127.0.0.1:5433:5432'
+        volumes:
+            - postgres:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-U', 'postgres']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+volumes:
+    postgres:
+        name: seymour-postgres
