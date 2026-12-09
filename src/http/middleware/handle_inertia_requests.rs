@@ -1,16 +1,27 @@
-use std::future::{Future, ready};
-
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
+use serde_json::json;
+
+use crate::models::User;
 
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
-    fn share(&self, request: &Request) -> impl Future<Output = laravel::Result<Props>> + Send {
-        ready(Ok(props! {
+    async fn share(&self, request: &Request) -> laravel::Result<Props> {
+        let user = request
+            .user::<User>()
+            .await?
+            .map(|user| json!({ "name": user.name, "email": user.email }));
+
+        Ok(props! {
             name => laravel::config().app.name.clone(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
-        }))
+            auth => json!({ "user": user }),
+        })
+    }
+
+    fn configure(&self, config: inertia::Config) -> inertia::Config {
+        config.encrypt_history(true)
     }
 
     fn error_page(&self) -> Option<&str> {
