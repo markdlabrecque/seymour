@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import type { InertiaFormProps } from '@inertiajs/react';
 import type { JSONContent } from '@tiptap/core';
 import type { FormEvent } from 'react';
 
@@ -10,24 +10,43 @@ export interface ArticleFields {
     body: JSONContent;
 }
 
+export type ArticleFormState = InertiaFormProps<ArticleFields>;
+
 interface Props {
-    initial: ArticleFields;
+    form: ArticleFormState;
     action: { method: 'post' | 'put'; url: string };
     submitLabel: string;
     slugLocked?: boolean;
 }
 
-const input =
-    'mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base shadow-xs focus:border-zinc-900 focus:outline-2 focus:outline-zinc-900/20 aria-invalid:border-red-600 disabled:bg-zinc-100 disabled:text-zinc-500';
+const field =
+    'block w-full min-w-0 rounded-md border border-zinc-300 bg-white px-3 py-2 text-base shadow-xs focus:border-zinc-900 focus:outline-2 focus:outline-zinc-900/20 aria-invalid:border-red-600 disabled:bg-zinc-100 disabled:text-zinc-500';
 
-export default function ArticleForm({ initial, action, submitLabel, slugLocked = false }: Props) {
-    const form = useForm<ArticleFields>(initial);
+export default function ArticleForm({ form, action, submitLabel, slugLocked = false }: Props) {
     const errors: Record<string, string | undefined> = form.errors;
     const bodyError = Object.entries(errors).find(([key]) => key === 'body' || key.startsWith('body.'))?.[1];
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        form.submit(action.method, action.url, { preserveScroll: true });
+        const sent = form.data;
+
+        form.submit(action.method, action.url, {
+            preserveScroll: true,
+            // The server trims the title and lowercases the slug, so its copy is the new baseline.
+            // Anything typed while the save was in flight stays unsaved...
+            onSuccess: (page) => {
+                const stored = page.props['article'] as Partial<ArticleFields> | undefined;
+                if (action.method !== 'put' || !stored) return;
+
+                const saved = { title: stored.title ?? sent.title, slug: stored.slug ?? sent.slug, body: sent.body };
+                form.setData((current) => ({
+                    ...current,
+                    title: current.title === sent.title ? saved.title : current.title,
+                    slug: current.slug === sent.slug ? saved.slug : current.slug,
+                }));
+                form.setDefaults(saved);
+            },
+        });
     }
 
     return (
@@ -43,7 +62,7 @@ export default function ArticleForm({ initial, action, submitLabel, slugLocked =
                     onChange={(event) => form.setData('title', event.target.value)}
                     aria-invalid={errors['title'] ? true : undefined}
                     aria-describedby={errors['title'] ? 'title-error' : undefined}
-                    className={input}
+                    className={`${field} mt-1`}
                 />
                 {errors['title'] && (
                     <p id="title-error" className="mt-1 text-sm text-red-700">
@@ -56,7 +75,7 @@ export default function ArticleForm({ initial, action, submitLabel, slugLocked =
                     Slug
                 </label>
                 <div className="mt-1 flex items-stretch">
-                    <span className="flex items-center rounded-l-md border border-r-0 border-zinc-300 bg-zinc-100 px-3 text-sm text-zinc-500">
+                    <span className="flex shrink-0 items-center rounded-l-md border border-r-0 border-zinc-300 bg-zinc-100 px-3 text-sm text-zinc-500">
                         /articles/
                     </span>
                     <input
@@ -67,7 +86,7 @@ export default function ArticleForm({ initial, action, submitLabel, slugLocked =
                         onChange={(event) => form.setData('slug', event.target.value)}
                         aria-invalid={errors['slug'] ? true : undefined}
                         aria-describedby={[errors['slug'] ? 'slug-error' : '', 'slug-hint'].join(' ').trim()}
-                        className={`${input} mt-0 rounded-l-none`}
+                        className={`${field} rounded-l-none`}
                     />
                 </div>
                 <p id="slug-hint" className="mt-1 text-sm text-zinc-500">
@@ -86,6 +105,10 @@ export default function ArticleForm({ initial, action, submitLabel, slugLocked =
                 label="Body"
                 value={form.data.body}
                 onChange={(body) => form.setData('body', body)}
+                onLoad={(body) => {
+                    form.setData('body', body);
+                    form.setDefaults({ body });
+                }}
                 error={bodyError}
             />
             <div className="flex items-center gap-3">

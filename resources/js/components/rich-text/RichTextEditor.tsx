@@ -9,16 +9,24 @@ interface Props {
     label: string;
     value: JSONContent;
     onChange: (value: JSONContent) => void;
+    /** Receives the document once the editor has normalized it, such as adding a trailing paragraph. */
+    onLoad?: (value: JSONContent) => void;
     error?: string;
 }
 
-export default function RichTextEditor({ id, label, value, onChange, error }: Props) {
+export default function RichTextEditor({ id, label, value, onChange, onLoad, error }: Props) {
     const labelId = `${id}-label`;
     const errorId = `${id}-error`;
 
     const editor = useEditor({
         extensions: richTextExtensions,
         content: value,
+        onCreate: ({ editor }) => {
+            // Plugins normalize the document on its first transaction, which would otherwise look
+            // like an edit as soon as the editor is clicked. Run it now, outside history and updates...
+            editor.view.dispatch(editor.state.tr.setMeta('preventUpdate', true).setMeta('addToHistory', false));
+            onLoad?.(editor.getJSON());
+        },
         onUpdate: ({ editor }) => onChange(editor.getJSON()),
         editorProps: {
             attributes: {

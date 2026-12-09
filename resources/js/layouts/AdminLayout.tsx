@@ -2,7 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-    const { auth } = usePage().props;
+    const { auth, status } = usePage().props;
 
     return (
         <div className="min-h-screen bg-zinc-50 text-zinc-900">
@@ -35,7 +35,14 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     </div>
                 </nav>
             </header>
-            <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">{children}</main>
+            <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+                {status && (
+                    <output className="mb-6 block rounded-md border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-900">
+                        {status}
+                    </output>
+                )}
+                {children}
+            </main>
         </div>
     );
 }
