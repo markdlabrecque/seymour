@@ -1,0 +1,38 @@
+import { Link, usePage } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+
+export default function AdminLayout({ children }: { children: ReactNode }) {
+    const { auth } = usePage().props;
+
+    return (
+        <div className="min-h-screen bg-zinc-50 text-zinc-900">
+            <header className="border-b border-zinc-200 bg-white">
+                <nav
+                    aria-label="Admin"
+                    className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
+                >
+                    <div className="flex items-center gap-5">
+                        <Link href="/admin" className="font-semibold tracking-tight">
+                            Seymour admin
+                        </Link>
+                        <Link href="/articles" className="text-sm text-zinc-600 hover:text-zinc-900">
+                            View site
+                        </Link>
+                    </div>
+                    <div className="flex items-center gap-3 text-sm">
+                        {auth.user && <span className="text-zinc-600">{auth.user.name}</span>}
+                        <Link
+                            href="/logout"
+                            method="post"
+                            as="button"
+                            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        >
+                            Sign out
+                        </Link>
+                    </div>
+                </nav>
+            </header>
+            <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">{children}</main>
+        </div>
+    );
+}
