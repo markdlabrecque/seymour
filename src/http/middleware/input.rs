@@ -4,10 +4,12 @@ use serde_json::{Map, Value};
 
 const PASSWORD_FIELDS: [&str; 3] = ["password", "password_confirmation", "current_password"];
 
-/// Trims string input like the framework's `TrimStrings`, but leaves a rich-text `body` alone.
+/// Trims string input like the framework's `TrimStrings`, but leaves rich-text documents alone.
 ///
-/// The spaces at the edges of a body's text runs separate differently formatted words, and
-/// `TrimStrings::except` only matches fixed paths, which a document's runs don't have.
+/// The spaces at the edges of a document's text runs separate differently formatted words, and
+/// `TrimStrings::except` only matches fixed paths, which a document's runs don't have. A document
+/// is recognised by its shape, a top-level object whose `type` is `"doc"`, so a rich-text field
+/// keeps its spaces whatever it is named.
 #[middleware]
 pub async fn trim_strings(mut request: Request, next: Next) -> Response {
     request.transform_input(trim_input);
@@ -17,7 +19,7 @@ pub async fn trim_strings(mut request: Request, next: Next) -> Response {
 
 fn trim_input(input: &mut Map<String, Value>) {
     for (key, value) in input.iter_mut() {
-        let is_rich_text = key == "body" && value.is_object();
+        let is_rich_text = value.get("type").and_then(Value::as_str) == Some("doc");
 
         if !is_rich_text && !PASSWORD_FIELDS.contains(&key.as_str()) {
             trim(value);

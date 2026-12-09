@@ -1,0 +1,212 @@
+use laravel::db::IntoExpr;
+use laravel::model::Column;
+use laravel::validation::Rule;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::content::{ContentType, Field, FieldError};
+
+/// A line or block of plain text, stored in a `String` column, or an `Option<String>` column
+/// with [`Text::optional`].
+pub struct Text<M, V> {
+    column: Column<M, V>,
+    label: &'static str,
+    max_length: Option<usize>,
+}
+
+impl<M, V: TextColumn> Text<M, V> {
+    /// A text field that must not be blank.
+    #[must_use]
+    pub fn new(column: Column<M, V>, label: &'static str) -> Self
+    where
+        V: RequiredText,
+    {
+        Self {
+            column,
+            label,
+            max_length: None,
+        }
+    }
+
+    /// A text field that may be left blank, which stores `None`.
+    #[must_use]
+    pub fn optional(column: Column<M, V>, label: &'static str) -> Self
+    where
+        V: OptionalText,
+    {
+        Self {
+            column,
+            label,
+            max_length: None,
+        }
+    }
+
+    #[must_use]
+    pub fn max_length(mut self, max: usize) -> Self {
+        self.max_length = Some(max);
+        self
+    }
+}
+
+impl<M: ContentType, V: TextColumn> Field<M> for Text<M, V> {
+    type Value = V;
+
+    fn column(&self) -> Column<M, V> {
+        self.column
+    }
+
+    fn label(&self) -> &'static str {
+        self.label
+    }
+
+    fn is_required(&self) -> bool {
+        !V::OPTIONAL
+    }
+
+    fn is_nullable(&self) -> bool {
+        V::OPTIONAL
+    }
+
+    fn initial(&self) -> Value {
+        if V::OPTIONAL { Value::Null } else { Value::from("") }
+    }
+
+    fn normalize(&self, value: &mut Value) {
+        trim(value);
+    }
+
+    fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {
+        let mut rules = vec![Rule::string()];
+        rules.extend(self.max_length.map(Rule::max_length));
+        rules
+    }
+
+    fn decode(&self, value: Value) -> Result<V, FieldError> {
+        V::from_input(value).ok_or_else(|| FieldError::invalid(self.label))
+    }
+}
+
+/// A column type that [`Text`] can write: `String`, or `Option<String>` for an optional field.
+#[diagnostic::on_unimplemented(
+    message = "a Text field can't take a column of type `{Self}`",
+    label = "this column's type isn't `String` or `Option<String>`",
+    note = "Text stores plain text; use another field type for this column"
+)]
+pub trait TextColumn: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static {
+    const OPTIONAL: bool;
+
+    /// The column's value for a submitted string, or `None` when the value isn't text.
+    fn from_input(value: Value) -> Option<Self>;
+}
+
+impl TextColumn for String {
+    const OPTIONAL: bool = false;
+
+    fn from_input(value: Value) -> Option<Self> {
+        match value {
+            Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+impl TextColumn for Option<String> {
+    const OPTIONAL: bool = true;
+
+    fn from_input(value: Value) -> Option<Self> {
+        match value {
+            Value::Null => Some(None),
+            Value::String(text) => Some((!text.is_empty()).then_some(text)),
+            _ => None,
+        }
+    }
+}
+
+/// A column type for [`Text::new`], which requires a value.
+#[diagnostic::on_unimplemented(
+    message = "a Text field can't take a column of type `{Self}`",
+    label = "`Text::new` needs a `String` column",
+    note = "for an `Option<String>` column, use `Text::optional`, which stores `None` for a blank value"
+)]
+pub trait RequiredText: TextColumn {}
+
+impl RequiredText for String {}
+
+/// A column type for [`Text::optional`], which stores `None` for a blank value.
+#[diagnostic::on_unimplemented(
+    message = "an optional Text field can't take a column of type `{Self}`",
+    label = "`Text::optional` needs an `Option<String>` column",
+    note = "for a `String` column, use `Text::new`, which requires a value"
+)]
+pub trait OptionalText: TextColumn {}
+
+impl OptionalText for Option<String> {}
+
+/// Trims whitespace and NUL from the ends of a string, as the framework's `TrimStrings` does.
+pub(super) fn trim(value: &mut Value) {
+    if let Value::String(text) = value {
+        let trimmed = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+        if trimmed.len() != text.len() {
+            *text = trimmed.to_owned();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::models::Article;
+
+    #[test]
+    fn normalize_trims_the_ends() {
+        let field = Text::new(Article::title, "Title");
+        let mut value = json!("  Hello world \0");
+
+        Field::<Article>::normalize(&field, &mut value);
+
+        assert_eq!(value, json!("Hello world"));
+    }
+
+    #[test]
+    fn normalize_leaves_other_values_alone() {
+        let field = Text::new(Article::title, "Title");
+        let mut value = json!([" a "]);
+
+        Field::<Article>::normalize(&field, &mut value);
+
+        assert_eq!(value, json!([" a "]));
+    }
+
+    #[test]
+    fn decode_accepts_only_text() {
+        let field = Text::new(Article::title, "Title");
+
+        assert_eq!(Field::<Article>::decode(&field, json!("Hello")), Ok("Hello".to_owned()));
+        assert_eq!(
+            Field::<Article>::decode(&field, json!(7)),
+            Err(FieldError::new("The title field is invalid."))
+        );
+        assert!(Field::<Article>::decode(&field, Value::Null).is_err());
+    }
+
+    #[test]
+    fn an_optional_value_stores_none_when_blank() {
+        assert_eq!(<Option<String>>::from_input(Value::Null), Some(None));
+        assert_eq!(<Option<String>>::from_input(json!("")), Some(None));
+        assert_eq!(<Option<String>>::from_input(json!("x")), Some(Some("x".to_owned())));
+        assert_eq!(<Option<String>>::from_input(json!(1)), None);
+    }
+
+    #[test]
+    fn a_required_field_starts_empty_and_is_not_nullable() {
+        let field = Text::new(Article::title, "Title").max_length(255);
+
+        assert_eq!(Field::<Article>::initial(&field), json!(""));
+        assert!(Field::<Article>::is_required(&field));
+        assert!(!Field::<Article>::is_nullable(&field));
+        assert_eq!(Field::<Article>::rules(&field, None).len(), 2);
+    }
+}

@@ -1,0 +1,185 @@
+use laravel::db::IntoExpr;
+use laravel::model::{Column, CreateBuilder, UpdateBuilder};
+use laravel::validation::Rule;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use super::ContentType;
+
+/// One editable column of a content type: its rules, how its input is cleaned and decoded, and
+/// the checks that need the decoded value.
+///
+/// A field's [`Value`](Self::Value) is the model column's type, so a field can only be built
+/// from a column that holds what it decodes.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` isn't a field of `{M}`",
+    note = "a field's column must belong to the content type whose `fields()` adds it"
+)]
+pub trait Field<M: ContentType>: Send + Sync + 'static {
+    /// The model column's Rust type, such as `String`, `Option<String>` or `RichText`.
+    type Value: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static;
+
+    fn column(&self) -> Column<M, Self::Value>;
+
+    fn label(&self) -> &'static str;
+
+    /// Whether the input must hold a value. The pipeline adds the `required` rule for it.
+    fn is_required(&self) -> bool;
+
+    /// Whether the column is an `Option`, so `null` clears it.
+    fn is_nullable(&self) -> bool {
+        false
+    }
+
+    /// Whether the column's value must be unique in its table, which needs a unique index.
+    fn is_unique(&self) -> bool {
+        false
+    }
+
+    /// The value a new entry starts with, and the value a field that isn't required takes when
+    /// the input leaves it out.
+    fn initial(&self) -> Value;
+
+    /// Cleans the submitted value before the rules run, such as trimming or lowercasing.
+    fn normalize(&self, _value: &mut Value) {}
+
+    /// Rules on the field's own name, other than `required`. `entry` is `Some` on update.
+    fn rules(&self, entry: Option<&M>) -> Vec<Rule>;
+
+    /// Turns the submitted value into the column's value, once the rules have passed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FieldError`] when the value doesn't fit the column's type.
+    fn decode(&self, value: Value) -> Result<Self::Value, FieldError>;
+
+    /// Checks that need the decoded value or the stored entry, such as a blank document or a
+    /// locked slug.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FieldError`] when the value is not allowed.
+    fn check(&self, _value: &Self::Value, _entry: Option<&M>) -> Result<(), FieldError> {
+        Ok(())
+    }
+}
+
+/// A field's message, at the field's name or at a path below it, such as `body.content.0`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldError {
+    pub path: Option<String>,
+    pub message: String,
+}
+
+impl FieldError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            path: None,
+            message: message.into(),
+        }
+    }
+
+    /// The framework's message for a value that doesn't fit the field's type.
+    #[must_use]
+    pub fn invalid(label: &str) -> Self {
+        Self::new(format!("The {} field is invalid.", label.to_lowercase()))
+    }
+
+    #[must_use]
+    pub fn at(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+}
+
+/// [`Field`] behind a pointer, so one list can hold fields of different value types.
+///
+/// Every `Field<M>` implements it. The typed value never leaves the field: `decode` returns it
+/// already bound to its column, ready to write.
+pub trait AnyField<M: ContentType>: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn label(&self) -> &'static str;
+    fn is_required(&self) -> bool;
+    fn is_nullable(&self) -> bool;
+    fn is_unique(&self) -> bool;
+    fn initial(&self) -> Value;
+    fn normalize(&self, value: &mut Value);
+    fn rules(&self, entry: Option<&M>) -> Vec<Rule>;
+
+    /// Decodes and checks the value, returning it bound to the field's column.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field's [`FieldError`] when decoding or a check fails.
+    fn decode(&self, value: Value, entry: Option<&M>) -> Result<Box<dyn Assignment<M>>, FieldError>;
+}
+
+impl<M: ContentType, F: Field<M>> AnyField<M> for F {
+    fn name(&self) -> &'static str {
+        self.column().name()
+    }
+
+    fn label(&self) -> &'static str {
+        Field::label(self)
+    }
+
+    fn is_required(&self) -> bool {
+        Field::is_required(self)
+    }
+
+    fn is_nullable(&self) -> bool {
+        Field::is_nullable(self)
+    }
+
+    fn is_unique(&self) -> bool {
+        Field::is_unique(self)
+    }
+
+    fn initial(&self) -> Value {
+        Field::initial(self)
+    }
+
+    fn normalize(&self, value: &mut Value) {
+        Field::normalize(self, value);
+    }
+
+    fn rules(&self, entry: Option<&M>) -> Vec<Rule> {
+        Field::rules(self, entry)
+    }
+
+    fn decode(&self, value: Value, entry: Option<&M>) -> Result<Box<dyn Assignment<M>>, FieldError> {
+        let value = Field::decode(self, value)?;
+        self.check(&value, entry)?;
+
+        Ok(Box::new(Assigned {
+            column: self.column(),
+            value,
+        }))
+    }
+}
+
+/// A decoded value bound to its column, which writes itself into a create or an update.
+pub trait Assignment<M: ContentType>: Send {
+    fn create(self: Box<Self>, builder: CreateBuilder<M>) -> CreateBuilder<M>;
+    fn update(self: Box<Self>, builder: UpdateBuilder<'_, M>) -> UpdateBuilder<'_, M>;
+}
+
+struct Assigned<M, V> {
+    column: Column<M, V>,
+    value: V,
+}
+
+impl<M, V> Assignment<M> for Assigned<M, V>
+where
+    M: ContentType,
+    V: IntoExpr + Clone + Send + Sync + 'static,
+{
+    fn create(self: Box<Self>, builder: CreateBuilder<M>) -> CreateBuilder<M> {
+        builder.set(self.column, self.value)
+    }
+
+    fn update(self: Box<Self>, builder: UpdateBuilder<'_, M>) -> UpdateBuilder<'_, M> {
+        builder.set(self.column, self.value)
+    }
+}

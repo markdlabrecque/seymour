@@ -3,6 +3,8 @@ use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::content::fields::{RichTextField, Slug, Text};
+use crate::content::{ContentType, Fields};
 use crate::support::RichText;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -24,6 +26,29 @@ pub struct Article {
     pub published_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl ContentType for Article {
+    const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
+
+    fn fields() -> Fields<Self> {
+        Fields::new()
+            .add(Text::new(Self::title, "Title").max_length(255))
+            .add(
+                Slug::new(Self::slug, "Slug")
+                    .unique()
+                    .locked_when(Self::is_slug_locked)
+                    .locked_message("This article has been published, so its slug can't change."),
+            )
+            .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
+    }
+}
+
+impl Article {
+    // Phase 4 of the field adapter design replaces this with `Publishable::was_published`...
+    fn is_slug_locked(&self) -> bool {
+        self.published_at.is_some()
+    }
 }
 
 #[factory(Article)]
