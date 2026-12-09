@@ -12,8 +12,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
                 >
                     <div className="flex items-center gap-5">
-                        <Link href="/admin" className="font-semibold tracking-tight">
+                        <Link href="/admin/articles" className="font-semibold tracking-tight">
                             Seymour admin
+                        </Link>
+                        <Link href="/admin/articles" className="text-sm text-zinc-600 hover:text-zinc-900">
+                            Articles
                         </Link>
                         <Link href="/articles" className="text-sm text-zinc-600 hover:text-zinc-900">
                             View site
