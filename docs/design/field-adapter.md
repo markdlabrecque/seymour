@@ -1,7 +1,7 @@
 # Design: field adapter and code-declared content types
 
 Status: approved by the owner on 2026-12-09. The owner's decisions are recorded in Section 9 and reflected throughout. No implementation code accompanies it.
-Base: `main` at `d5d1fd8` (Article drafts, publishing, sign-in, local PostgreSQL). Framework: `laravel-rust` 0.2.0.
+Base: `main` at `d5d1fd8` (Article drafts, publishing, sign-in, local PostgreSQL). Framework: `laravel-rust` 0.3.0 (written against 0.2.0, rechecked against 0.3.0).
 
 ## 1. Problem
 
@@ -24,7 +24,7 @@ A second type such as Page would copy every row of that table. The owner has dec
 - Add a field type without editing the core code that runs fields.
 - Write generic admin CRUD once: routes, handlers, validation, per-field errors and a schema-driven React form.
 - Move Article onto it with no behaviour change, keeping the existing tests, the rich-text fixture check and the public-bundle check green.
-- Use only public, documented `laravel-rust` 0.2.0 APIs.
+- Use only public, documented `laravel-rust` 0.3.0 APIs.
 
 ### Non-goals (for now)
 
@@ -35,32 +35,32 @@ A second type such as Page would copy every row of that table. The owner has dec
 - A proc macro that declares a model and its fields together (decision 5).
 - Generic public templates. Public pages stay hand-written per type, because they are design work rather than CRUD.
 
-## 2. What Laravel for Rust 0.2.0 allows and constrains
+## 2. What Laravel for Rust 0.3.0 allows and constrains
 
-I checked these points against the 0.2.0 sources and docs in the cargo registry (`laravel-rust-*-0.2.0`).
+I checked these points against the 0.2.0 sources and docs in the cargo registry (`laravel-rust-*-0.2.0`), then rechecked them against 0.3.0 (`laravel-rust-*-0.3.0`). The column API, `CreateBuilder` and `UpdateBuilder` (both still `IntoFuture`), `Rules`, `InvalidInput`, `Bound`, `Model::META` and `routes()` are unchanged, and `Project` is still private. The one change is that fallbacks now handle only `GET` and `HEAD`.
 
 | Fact | Where | Consequence |
 | --- | --- | --- |
-| `#[model]`, `#[factory]`, `Fill` and `#[join_row]` reject generic structs (`without_generics`). | `laravel-rust-model-macros-0.2.0/src/{model,factory,fill}.rs` | Each content type must be a concrete struct. Generic code works over `M: Model` through traits, not through generic models. |
+| `#[model]`, `#[factory]`, `Fill` and `#[join_row]` reject generic structs (`without_generics`). | `laravel-rust-model-macros-0.3.0/src/{model,factory,fill}.rs` | Each content type must be a concrete struct. Generic code works over `M: Model` through traits, not through generic models. |
 | `#[model]` generates a typed column constant per field (`Article::title: Column<Article, String>`). `Column` exposes `name()` and `get(&model) -> &T`. | `model/column.rs` | A field definition can hold the typed column. If the field type and the column type disagree, the code does not compile, and no field names are repeated as strings. |
-| `CreateBuilder<M>::set(column, value)` and `UpdateBuilder<M>::set(column, value)` are public and generic over `M: Model`. `Model::Create: From<CreateBuilder<M>> + IntoFuture`. | `model/create.rs`, `model/update.rs`, `model/mod.rs` | Generic handlers can write typed values without a per-type fill struct. The spike in Phase 1 checks how to await an `UpdateBuilder` generically. Today the model-specific wrapper such as `ArticleUpdate` does it. |
+| `CreateBuilder<M>::set(column, value)` and `UpdateBuilder<M>::set(column, value)` are public and generic over `M: Model`. `Model::Create: From<CreateBuilder<M>> + IntoFuture`. Both builders implement `IntoFuture` for any `M: Model`. | `model/create.rs`, `model/update.rs`, `model/mod.rs` | Generic handlers can write typed values without a per-type fill struct. The spike in Phase 1 confirms that a generic `UpdateBuilder` awaits in a handler. Today the model-specific wrapper such as `ArticleUpdate` does it. |
 | `Model::META` lists the table, route key and every column, with a `required` flag for creates. | `model/mod.rs` | It supports a drift test that checks the field list against the model and the database. |
-| `Rules` is a runtime builder: `field(name, [Rule..])`, `label`, `nullable`, `nested`, `each`. `Rule::custom(impl ValidationRule)`, `Rule::regex`, `Rule::max_length` and `Rule::unique_in::<T>(table, column).ignore(id)` are public. `Rules::validate(&Map<String, Value>)` runs without a request. | `laravel-rust-http-0.2.0/src/validation/mod.rs`, `rules.rs`; `laravel-rust-0.2.0/src/validation/database.rs` | Each field can contribute rules to a `Rules` value at runtime. The documented limits of request-free validation are that the errors carry no old input and that rules which read the request fail with a 500. Inertia keeps its form state on the client, so the missing old input doesn't matter. Avoid `ignore_route` and pass the loaded model's key to `ignore(id)` instead. |
+| `Rules` is a runtime builder: `field(name, [Rule..])`, `label`, `nullable`, `nested`, `each`. `Rule::custom(impl ValidationRule)`, `Rule::regex`, `Rule::max_length` and `Rule::unique_in::<T>(table, column).ignore(id)` are public. `Rules::validate(&Map<String, Value>)` runs without a request. | `laravel-rust-http-0.3.0/src/validation/mod.rs`, `rules.rs`; `laravel-rust-0.3.0/src/validation/database.rs` | Each field can contribute rules to a `Rules` value at runtime. The documented limits of request-free validation are that the errors carry no old input and that rules which read the request fail with a 500. Inertia keeps its form state on the client, so the missing old input doesn't matter. Avoid `ignore_route` and pass the loaded model's key to `ignore(id)` instead. |
 | `InvalidInput::add(path, message)` and `invalid!` return the same response as failed validation. That is a redirect back with an `errors` prop for Inertia, or a `422` with `{ "message", "errors": { "path": ["..."] } }` for JSON clients. Nested paths use dots. | `docs/validation.md` "Adding errors after validation", "Validation responses" | Gives one error shape for rule failures, decode failures and content rules. |
-| The typed decoding trait behind `Valid<T>` (`Project`) lives in `validation::__private`. Only the derives implement it for app types: `db::Json`, `Enum`, `Newtype` and `#[laravel::input]`. | `validation/decoded.rs`, `database-macros/src/binding.rs` | Field value types should not plug into `Valid<T>` by hand. Generic handlers read the raw input map (`Map<String, Value>` implements `Project`, so `request.parse()` works) and decode each field with serde in our own code. |
+| The typed decoding trait behind `Valid<T>` (`Project`) lives in `validation::__private`, still in 0.3.0. Only the derives implement it for app types: `db::Json`, `Enum`, `Newtype` and `#[laravel::input]`. | `validation/decoded.rs`, `database-macros/src/binding.rs` | Field value types should not plug into `Valid<T>` by hand. Generic handlers read the raw input map (`Map<String, Value>` implements `Project`, so `request.parse()` works) and decode each field with serde in our own code. |
 | `#[transform(lowercase)]` only applies to `#[laravel::input]` structs. `Request::transform_input` is available to middleware. | `docs/validation.md`, `docs/requests.md` | Fields normalize their own values (slug lowercasing, trimming), and the global trim middleware has to stop hard-coding `body`. |
 | `resource!(module)` registers a module of handlers and cannot take a generic instantiation. `route.get(uri, handler)` takes any handler. | `docs/routing.md` | Generic routes are registered by a small `routes::<M>(route)` helper with explicit `get`, `post` and `put` calls. |
 | `#[model]` implements `RouteModel` with `PARAMETER` set to the struct name in snake case. `Bound<T: RouteModel>` is an extractor for any such `T`. | `model-macros/src/model.rs:963`, `http/src/routing/model.rs:104` | A generic handler takes `Bound<M>`, and the route URI uses `{M::PARAMETER}`. |
 | Migrations are compiled in by `migrations!`, forward-only and hand-written. `make:migration` only scaffolds. Schema inspection (`columns(table)`, `has_column`) exists. | `docs/migrations.md`, `docs/schema.md` | Migrations are not generated from fields. A test checks that fields match the table instead (Section 4.3). |
 | `#[model]` derives `Serialize`. Inertia `props!` accepts any `Serialize` and supports lazy and deferred props. | `docs/models.md`, `docs/inertia.md` | Field values and schema go to the page as plain JSON. Reference fields can load their options lazily. |
-| Routes match by specificity, not registration order. A fixed segment beats a parameter, and a parameter beats a wildcard. | `docs/routing.md` "Route parameters"; `matchit` in `laravel-rust-http-0.2.0/src/routing/dispatch.rs` | A root `/{slug}` route would lose to `/articles`, `/login` and `/up`, but it would match every other single-segment path. |
-| Files in `public/` (and built assets) are served only when no route matches, and before the fallback runs. The fallback accepts every method, runs the `web` group and has no URL that `route!` can build. A parameter that fails to parse gives a `404` and does not fall through to files. | `docs/routing.md` "Fallback routes"; `routing/table.rs` (the `unmatched`, then `ServeDir`, then fallback chain); `routing/router.rs` `fallback` | A `/{slug}` route would shadow `/favicon.ico` and any later `/robots.txt`. Serving pages from the web fallback keeps static files working (4.8). |
-| `Application::routes()` returns a `RouteTable`. Its `iter()` yields every route's `uri` and methods, fallbacks included. `laravel route:list --json` prints the same list. | `laravel-rust-0.2.0/src/foundation/mod.rs` `routes`; `routing/table.rs` `RouteInfo` | A test can check the reserved-slug list against the registered routes (4.8). |
+| Routes match by specificity, not registration order. A fixed segment beats a parameter, and a parameter beats a wildcard. | `docs/routing.md` "Route parameters"; `matchit` in `laravel-rust-http-0.3.0/src/routing/dispatch.rs` | A root `/{slug}` route would lose to `/articles`, `/login` and `/up`, but it would match every other single-segment path. |
+| Files in `public/` (and built assets) are served only when no route matches, and before the fallback runs. The fallback handles only `GET` and `HEAD` (new in 0.3.0): any other method on an unknown URI gets a `404` without running the fallback or its middleware. It runs the `web` group and has no URL that `route!` can build. A parameter that fails to parse gives a `404` and does not fall through to files. | `docs/routing.md` "Fallback routes"; `routing/table.rs` (the `unmatched`, then `ServeDir`, then fallback chain); `routing/router.rs` `fallback` | A `/{slug}` route would shadow `/favicon.ico` and any later `/robots.txt`. Serving pages from the web fallback keeps static files working (4.8). |
+| `Application::routes()` returns a `RouteTable`. Its `iter()` yields every route's `uri` and methods, fallbacks included (as `GET|HEAD`). `laravel route:list --json` prints the same list. | `laravel-rust-0.3.0/src/foundation/mod.rs` `routes`; `routing/table.rs` `RouteInfo` | A test can check the reserved-slug list against the registered routes (4.8). |
 
 Not verified yet. Phase 1 spikes check these before the code depends on them:
 
 1. A generic `async fn store<M: ContentType>(..)` instantiated as `entries::store::<Article>` registers on the router. `#[laravel::auth::page(home)]`, which Article's `index` uses today, may not accept generics.
-2. A generic `UpdateBuilder<M>` can be awaited. Both builders are public as `laravel::model::{CreateBuilder, UpdateBuilder}`, but only the model-specific wrapper such as `ArticleUpdate` is known to be awaitable today.
+2. A generic `UpdateBuilder<M>` can be awaited in a handler. Both builders are public as `laravel::model::{CreateBuilder, UpdateBuilder}` and implement `IntoFuture` for any `M: Model`, but only the model-specific wrapper such as `ArticleUpdate` is used that way today.
 3. `Bound<M>` (public as `laravel::routing::Bound`) gives the same `404` as binding a model argument directly.
 4. A test can build the application with `app::create()` and read `routes()` without starting a server. If it can't, the reserved-slug check (4.8) moves to a `scripts/check` step that reads `laravel route:list --json`.
 5. A fallback handler that takes `Request` sees the request path after trailing-slash trimming, so it can look a page up by that path.
@@ -374,13 +374,11 @@ Decision 1 serves pages at `/{slug}`, so `/about` is a page. Pages then share th
 
 ```rust
 // src/routes/web.rs: replaces the `abort(404)` fallback and stays the last line
-route
-    .fallback(pages::show)
-    .without_middleware::<PreventRequestForgery>();
+route.fallback(pages::show);
 
 // src/http/handlers/pages.rs (sketch)
 pub async fn show(request: Request) -> laravel::Result<inertia::Page> {
-    // 404 unless the method is GET or HEAD and the path is one slug-shaped segment...
+    // 404 unless the path is one slug-shaped segment...
     let slug = page_slug(&request)?;
     let page = Page::published().filter(Page::slug.eq(slug)).first_or_fail().await?;
 
@@ -391,7 +389,7 @@ pub async fn show(request: Request) -> laravel::Result<inertia::Page> {
 
 What comes with the fallback:
 
-- It accepts every method. `page_slug` returns a 404 for anything other than GET and HEAD, as the current fallback does, so `POST /about` stays a 404 rather than becoming a 405. It keeps `without_middleware::<PreventRequestForgery>()`, so a stray POST to an unknown path gets a 404, not a 419.
+- It handles only GET and HEAD. The framework answers any other method on an unknown path with a 404 before the fallback or its middleware runs, so the handler needs no method check.
 - It has no URL that `route!` can build. A page's address comes from `Page::public_url()` (`format!("/{slug}")`), which the admin "View public page" link and any later navigation use.
 - A path containing a dot or more than one segment 404s without a query. A slug-shaped path that matches no published page costs one indexed query, then 404s through the Inertia `Error` page as it does today.
 - `/` stays `welcome::show`. Making the home page a Page is out of scope.
@@ -553,7 +551,7 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 3 | Generic handlers and pages | `admin::entries::{routes, index, create, store, edit, update}::<M>`, `Admin/Entries/*` pages and the admin nav from shared props. Delete `admin/articles.rs`, `ArticleForm.tsx` and `Admin/Articles/*`. | The 5 listed test edits only. `laravel route:list` shows the same methods and URIs as before. Manual checklist again. |
 | 4 | `Publishable`, on Article alone | Move `Status` to `src/content/publication.rs` (re-exported). Add the `Publishable` trait, the `publication` hook and the generic `entry_publication` sub-resource and routes. `PublicationControls` and `StatusBadge` take URLs and labels from props. Delete `article_publication.rs`. | `tests/article_publication.rs` and the slug-lock tests pass without edits. `laravel route:list` shows the same publication URIs. Manual check that publish and unpublish still work with unsaved edits. |
 | 5 | Page type and admin, the proving step | Page model, migration (unique `slug`, `status` defaulting to `draft`, `published_at`), factory with `published()`, `impl ContentType + Publishable` (title, slug, body, plus `show_in_nav` with the new `Boolean` field). Add `RESERVED` and `Slug::reserved`. Register Page's admin and publication routes, and add Page to the admin nav. No public page yet. | Page feature tests: admin CRUD at `/admin/pages`, the publish, unpublish and slug-lock cases from `article_publication.rs` run for Page, a boolean saves, and `admin` and `Login` are rejected as slugs. `reserved_slugs_cover_every_top_level_route` and `every_content_type_matches_its_table` cover Page. `git diff --stat main` shows no changes to the core files listed in Section 5, apart from the `Boolean` field and widget and the `reserved` option on `Slug`. That is the evidence the abstraction holds. |
-| 6 | Pages at the site root | `pages::show` becomes the web fallback (4.8), plus `Pages/Show.tsx`, page head metadata, `Page::public_url` for the admin "View public page" link, and `Pages/Show.tsx` on the public-bundle list. | Feature tests: a published `/about` renders, a draft and an unknown slug 404, `POST /about` 404s, `/articles`, `/login` and `/up` still reach their routes, and `/favicon.ico` is still served from `public/`. The public-bundle check passes. |
+| 6 | Pages at the site root | `pages::show` becomes the web fallback (4.8), plus `Pages/Show.tsx`, page head metadata, `Page::public_url` for the admin "View public page" link, and `Pages/Show.tsx` on the public-bundle list. | Feature tests: a published `/about` renders, a draft and an unknown slug 404, `/articles`, `/login` and `/up` still reach their routes, and `/favicon.ico` is still served from `public/`. The public-bundle check passes. |
 | 7 | `Date` | The field and widget | Unit tests and one feature test on whichever type gets a date |
 | 8 | `Reference<T>` | The field, the combobox widget, the lazy options prop or search route, and batch loading for public pages | Feature tests for `exists` validation and the options endpoint; a query-count check on the public page |
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
