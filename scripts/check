@@ -27,6 +27,9 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 step "Frontend install (npm ci, lockfile only, no install scripts)"
 npm ci --ignore-scripts --no-audit --no-fund
 
+step "Rich-text fixture matches the editor schema"
+node scripts/rich-text-fixture.mjs --check
+
 step "Frontend format, lint and types (vp check, warnings denied)"
 npm run --silent check
 
@@ -35,6 +38,9 @@ npm run --silent types:check
 
 step "Frontend build"
 npm run --silent build
+
+step "Public pages load no editor code"
+node scripts/public-bundle-check.mjs
 
 step "Frontend advisories (npm audit)"
 npm audit

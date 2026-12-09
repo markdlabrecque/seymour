@@ -25,9 +25,19 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate)
         .with_head(Head::new().robots(Robots::None))
         .group(|route| {
+            route.redirect("/", "/admin/articles");
+
             route
-                .get("/", admin::dashboard::show)
-                .with_head(Head::new().title("Admin"));
+                .get("/articles", admin::articles::index)
+                .with_head(Head::new().title("Articles"));
+            route
+                .get("/articles/create", admin::articles::create)
+                .with_head(Head::new().title("New article"));
+            route.post("/articles", admin::articles::store);
+            route
+                .get("/articles/{article}/edit", admin::articles::edit)
+                .with_head(Head::new().title("Edit article"));
+            route.put("/articles/{article}", admin::articles::update);
         });
 
     route

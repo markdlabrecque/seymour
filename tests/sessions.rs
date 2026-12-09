@@ -18,7 +18,7 @@ async fn editors_can_sign_in(app: Application) -> laravel::Result<()> {
     app.post("/login")
         .form([("email", "Editor@Example.com"), ("password", "correct-horse")])
         .await
-        .assert_redirect_to("/admin")
+        .assert_redirect_to("/admin/articles")
         .assert_authenticated_as(&user);
     Ok(())
 }
@@ -60,7 +60,7 @@ async fn sign_in_is_throttled_after_five_failures(app: Application) -> laravel::
     app.post("/login")
         .form([("email", "editor@example.com"), ("password", "correct-horse")])
         .await
-        .assert_redirect_to("/admin")
+        .assert_redirect_to("/admin/articles")
         .assert_authenticated();
     Ok(())
 }
@@ -69,24 +69,27 @@ async fn sign_in_is_throttled_after_five_failures(app: Application) -> laravel::
 async fn signed_in_editors_skip_the_login_page(app: Application) -> laravel::Result<()> {
     let user = editor().await?;
 
-    app.get("/login").acting_as(&user).await.assert_redirect_to("/admin");
+    app.get("/login")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/admin/articles");
     Ok(())
 }
 
 #[laravel::test]
 async fn guests_are_sent_from_the_admin_to_the_login_page(app: Application) {
-    app.get("/admin").await.assert_redirect_to("/login");
+    app.get("/admin/articles").await.assert_redirect_to("/login");
 }
 
 #[laravel::test]
 async fn editors_see_the_admin_with_their_name_shared(app: Application) -> laravel::Result<()> {
     let user = editor().await?;
 
-    app.get("/admin")
+    app.get("/admin/articles")
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Dashboard")
+        .component("Admin/Articles/Index")
         .equals("auth.user.email", "editor@example.com")
         .missing("auth.user.password");
     Ok(())

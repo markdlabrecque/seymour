@@ -16,12 +16,12 @@ pub enum RichText {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Block {
     Paragraph {
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         content: Vec<Inline>,
     },
     Heading {
         attrs: HeadingAttrs,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         content: Vec<Inline>,
     },
     BulletList {
@@ -341,6 +341,17 @@ mod tests {
             "text": "here",
             "marks": [{ "type": "link", "attrs": { "href": href } }],
         }))
+    }
+
+    #[test]
+    fn it_round_trips_what_the_editor_saves() -> serde_json::Result<()> {
+        let saved: Value = serde_json::from_str(include_str!("../../tests/fixtures/rich-text-editor.json"))?;
+
+        let body = decode(saved.clone())?;
+
+        assert_eq!(serde_json::to_value(&body)?, saved);
+        assert!(!body.is_blank());
+        Ok(())
     }
 
     #[test]

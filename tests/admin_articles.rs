@@ -1,0 +1,183 @@
+use app::models::{Article, Status, User};
+use app::support::RichText;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+fn paragraph(text: &str) -> Value {
+    json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] })
+}
+
+#[laravel::test]
+async fn guests_cannot_reach_the_article_admin(app: Application) -> laravel::Result<()> {
+    let article = Article::factory().create().await?;
+
+    app.get("/admin/articles/create").await.assert_redirect_to("/login");
+    app.get(format!("/admin/articles/{}/edit", article.id))
+        .await
+        .assert_redirect_to("/login");
+    app.post("/admin/articles")
+        .json(json!({ "title": "x", "slug": "x", "body": paragraph("x") }))
+        .await
+        .assert_unauthorized();
+    app.assert_database_missing("articles", json!({ "slug": "x" })).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_index_lists_drafts_and_published_articles(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    Article::factory().create().await?;
+    Article::factory().published().create().await?;
+
+    app.get("/admin/articles")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Admin/Articles/Index")
+        .has_count("articles", 2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn editors_can_save_a_draft(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/admin/articles/create")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Admin/Articles/Create");
+
+    let response = app
+        .post("/admin/articles")
+        .acting_as(&user)
+        .json(json!({ "title": "Hello", "slug": "Hello-World", "body": paragraph("First words.") }))
+        .await;
+
+    let article = Article::query()
+        .filter(Article::slug.eq("hello-world"))
+        .first_or_fail()
+        .await?;
+    response.assert_redirect_to(format!("/admin/articles/{}/edit", article.id));
+    assert_eq!(article.status, Status::Draft);
+    assert_eq!(article.body, RichText::paragraph("First words."));
+
+    app.get("/articles/hello-world").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn spaces_between_formatted_runs_survive_saving(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let body = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+        { "type": "text", "text": "Plain, " },
+        { "type": "text", "text": "bold", "marks": [{ "type": "bold" }] },
+        { "type": "text", "text": " end" },
+    ] }] });
+
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(json!({ "title": "  Spaces  ", "slug": " spaces ", "body": body }))
+        .await
+        .assert_redirect();
+
+    let article = Article::query()
+        .filter(Article::slug.eq("spaces"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(article.title, "Spaces");
+    assert_eq!(serde_json::to_value(&article.body)?, body);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_body_the_types_do_not_allow_is_rejected(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let rejected = [
+        json!({ "type": "doc", "content": [{ "type": "image", "attrs": { "src": "/x.png" } }] }),
+        json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "x", "marks": [{ "type": "link", "attrs": { "href": "javascript:alert(1)" } }] },
+        ] }] }),
+        json!("<p>Hello</p>"),
+    ];
+
+    for body in rejected {
+        app.post("/admin/articles")
+            .acting_as(&user)
+            .json(json!({ "title": "Bad", "slug": "bad", "body": body }))
+            .await
+            .assert_unprocessable()
+            .assert_invalid(&["body"]);
+    }
+
+    app.assert_database_missing("articles", json!({ "slug": "bad" })).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_blank_body_is_rejected(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(json!({ "title": "Empty", "slug": "empty", "body": { "type": "doc", "content": [{ "type": "paragraph" }] } }))
+        .await
+        .assert_invalid_messages(&[("body", "Write something")]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn slugs_must_be_well_formed_and_unique(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    create!(Article::factory() { slug: "taken" }).await?;
+
+    for slug in ["has spaces", "double--hyphen", "-leading", "ünïcode", "taken"] {
+        app.post("/admin/articles")
+            .acting_as(&user)
+            .json(json!({ "title": "Title", "slug": slug, "body": paragraph("Body") }))
+            .await
+            .assert_invalid(&["slug"]);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn editors_can_update_a_draft_keeping_its_own_slug(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let article = create!(Article::factory() { slug: "mine" }).await?;
+
+    app.get(format!("/admin/articles/{}/edit", article.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Admin/Articles/Edit")
+        .equals("article.slug", "mine");
+
+    app.put(format!("/admin/articles/{}", article.id))
+        .acting_as(&user)
+        .json(json!({ "title": "Renamed", "slug": "mine", "body": paragraph("New body") }))
+        .await
+        .assert_redirect_to(format!("/admin/articles/{}/edit", article.id));
+
+    let article = Article::find_or_fail(article.id).await?;
+    assert_eq!(article.title, "Renamed");
+    assert_eq!(article.body, RichText::paragraph("New body"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_update_cannot_take_another_articles_slug(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    create!(Article::factory() { slug: "theirs" }).await?;
+    let article = create!(Article::factory() { slug: "mine" }).await?;
+
+    app.put(format!("/admin/articles/{}", article.id))
+        .acting_as(&user)
+        .json(json!({ "title": "Title", "slug": "theirs", "body": paragraph("Body") }))
+        .await
+        .assert_invalid(&["slug"]);
+
+    assert_eq!(Article::find_or_fail(article.id).await?.slug, "mine");
+    Ok(())
+}
