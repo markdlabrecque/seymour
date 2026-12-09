@@ -73,6 +73,12 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
 
     const chain = () => editor.chain().focus();
 
+    // TipTap's focus() waits a frame; focus the editor now, before the link field unmounts...
+    function closeLinkForm() {
+        editor.view.focus();
+        setLinking(false);
+    }
+
     return (
         <div className="border-b border-zinc-200">
             <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap gap-1 p-1.5">
@@ -145,16 +151,13 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
                     href={state.href}
                     onApply={(href) => {
                         chain().extendMarkRange('link').setLink({ href }).run();
-                        setLinking(false);
+                        closeLinkForm();
                     }}
                     onRemove={() => {
                         chain().extendMarkRange('link').unsetLink().run();
-                        setLinking(false);
+                        closeLinkForm();
                     }}
-                    onCancel={() => {
-                        setLinking(false);
-                        editor.commands.focus();
-                    }}
+                    onCancel={closeLinkForm}
                 />
             )}
         </div>
