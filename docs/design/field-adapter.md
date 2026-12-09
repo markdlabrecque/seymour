@@ -1,7 +1,7 @@
 # Design: field adapter and code-declared content types
 
-Status: proposal. The owner's answers to the first round of questions are recorded in Section 9 and reflected throughout. No implementation code accompanies it.
-Base: `main` at `b55642b` (Article drafts, publishing, sign-in). Framework: `laravel-rust` 0.2.0.
+Status: approved by the owner on 2026-12-09. The owner's decisions are recorded in Section 9 and reflected throughout. No implementation code accompanies it.
+Base: `main` at `d5d1fd8` (Article drafts, publishing, sign-in, local PostgreSQL). Framework: `laravel-rust` 0.2.0.
 
 ## 1. Problem
 
