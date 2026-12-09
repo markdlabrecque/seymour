@@ -38,6 +38,8 @@ pub fn routes(route: &mut Router) {
                 .get("/articles/{article}/edit", admin::articles::edit)
                 .with_head(Head::new().title("Edit article"));
             route.put("/articles/{article}", admin::articles::update);
+            route.post("/articles/{article}/publication", admin::article_publication::store);
+            route.delete("/articles/{article}/publication", admin::article_publication::destroy);
         });
 
     route

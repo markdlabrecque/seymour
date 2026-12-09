@@ -95,6 +95,9 @@ pub async fn edit(article: Article) -> Page {
 }
 
 pub async fn update(mut article: Article, Valid(input): Valid<UpdateArticle>) -> laravel::Result<Redirect> {
+    if article.published_at.is_some() && input.slug != article.slug {
+        invalid!(slug => "This article has been published, so its slug can't change.");
+    }
     if input.body.is_blank() {
         invalid!(body => BLANK_BODY);
     }
