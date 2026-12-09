@@ -1,0 +1,453 @@
+# Design: field adapter and code-declared content types
+
+Status: proposal, not yet approved. No implementation code accompanies it.
+Base: `main` at `b55642b` (Article drafts, publishing, sign-in). Framework: `laravel-rust` 0.2.0.
+
+## 1. Problem
+
+Article is the only content type, and it is built by hand from end to end:
+
+| Layer | Article today |
+| --- | --- |
+| Storage | `#[model] struct Article` in `src/models/article.rs`, its own migration (`string` title/slug, `jsonb` body, `status`, `published_at`) |
+| Validation | `StoreArticle` and `UpdateArticle` in `src/http/handlers/admin/articles.rs`: two near-identical `#[laravel::input(fills = Article)]` structs, plus `invalid!` checks in the handlers for a blank body and the slug lock |
+| Input cleanup | `src/http/middleware/input.rs` trims every string except a top-level key named `body` |
+| Admin UI | `ArticleForm.tsx` with hard-coded title, slug and body inputs; `Admin/Articles/{Index,Create,Edit}.tsx` |
+| Public UI | `src/http/handlers/articles.rs` builds `Summary` and `bodyHtml`; `Articles/{Index,Show}.tsx` |
+| Rich text | `src/support/rich_text.rs`, a strict TipTap JSON type that renders HTML in Rust, with no shared interface |
+
+A second type such as Page would copy every row of that table. The owner has decided that content types are declared in Rust, not created by editors at runtime, and that Inertia serves both admin and public pages. This design adds a field abstraction so that a content type is a model plus a list of fields. Validation, admin forms and the admin CRUD handlers are then written once and reused.
+
+### Goals
+
+- Declare a content type in Rust as a `#[model]` struct plus a list of typed fields.
+- Add a field type without editing the core code that runs fields.
+- Write generic admin CRUD once: routes, handlers, validation, per-field errors and a schema-driven React form.
+- Move Article onto it with no behaviour change, keeping the existing tests, the rich-text fixture check and the public-bundle check green.
+- Use only public, documented `laravel-rust` 0.2.0 APIs.
+
+### Non-goals (for now)
+
+- Editors creating types or fields at runtime.
+- Revisions, translations, multi-value fields (tags, repeaters) and media upload. Sections 5 and 10 cover how media would plug in.
+- Generic public templates. Public pages stay hand-written per type, because they are design work rather than CRUD.
+
+## 2. What Laravel for Rust 0.2.0 allows and constrains
+
+I checked these points against the 0.2.0 sources and docs in the cargo registry (`laravel-rust-*-0.2.0`).
+
+| Fact | Where | Consequence |
+| --- | --- | --- |
+| `#[model]`, `#[factory]`, `Fill` and `#[join_row]` reject generic structs (`without_generics`). | `laravel-rust-model-macros-0.2.0/src/{model,factory,fill}.rs` | Each content type must be a concrete struct. Generic code works over `M: Model` through traits, not through generic models. |
+| `#[model]` generates a typed column constant per field (`Article::title: Column<Article, String>`). `Column` exposes `name()` and `get(&model) -> &T`. | `model/column.rs` | A field definition can hold the typed column. If the field type and the column type disagree, the code does not compile, and no field names are repeated as strings. |
+| `CreateBuilder<M>::set(column, value)` and `UpdateBuilder<M>::set(column, value)` are public and generic over `M: Model`. `Model::Create: From<CreateBuilder<M>> + IntoFuture`. | `model/create.rs`, `model/update.rs`, `model/mod.rs` | Generic handlers can write typed values without a per-type fill struct. The spike in Phase 1 checks how to await an `UpdateBuilder` generically. Today the model-specific wrapper such as `ArticleUpdate` does it. |
+| `Model::META` lists the table, route key and every column, with a `required` flag for creates. | `model/mod.rs` | It supports a drift test that checks the field list against the model and the database. |
+| `Rules` is a runtime builder: `field(name, [Rule..])`, `label`, `nullable`, `nested`, `each`. `Rule::custom(impl ValidationRule)`, `Rule::regex`, `Rule::max_length` and `Rule::unique_in::<T>(table, column).ignore(id)` are public. `Rules::validate(&Map<String, Value>)` runs without a request. | `laravel-rust-http-0.2.0/src/validation/mod.rs`, `rules.rs`; `laravel-rust-0.2.0/src/validation/database.rs` | Each field can contribute rules to a `Rules` value at runtime. The documented limits of request-free validation are that the errors carry no old input and that rules which read the request fail with a 500. Inertia keeps its form state on the client, so the missing old input doesn't matter. Avoid `ignore_route` and pass the loaded model's key to `ignore(id)` instead. |
+| `InvalidInput::add(path, message)` and `invalid!` return the same response as failed validation. That is a redirect back with an `errors` prop for Inertia, or a `422` with `{ "message", "errors": { "path": ["..."] } }` for JSON clients. Nested paths use dots. | `docs/validation.md` "Adding errors after validation", "Validation responses" | Gives one error shape for rule failures, decode failures and content rules. |
+| The typed decoding trait behind `Valid<T>` (`Project`) lives in `validation::__private`. Only the derives implement it for app types: `db::Json`, `Enum`, `Newtype` and `#[laravel::input]`. | `validation/decoded.rs`, `database-macros/src/binding.rs` | Field value types should not plug into `Valid<T>` by hand. Generic handlers read the raw input map (`Map<String, Value>` implements `Project`, so `request.parse()` works) and decode each field with serde in our own code. |
+| `#[transform(lowercase)]` only applies to `#[laravel::input]` structs. `Request::transform_input` is available to middleware. | `docs/validation.md`, `docs/requests.md` | Fields normalize their own values (slug lowercasing, trimming), and the global trim middleware has to stop hard-coding `body`. |
+| `resource!(module)` registers a module of handlers and cannot take a generic instantiation. `route.get(uri, handler)` takes any handler. | `docs/routing.md` | Generic routes are registered by a small `routes::<M>(route)` helper with explicit `get`, `post` and `put` calls. |
+| `#[model]` implements `RouteModel` with `PARAMETER` set to the struct name in snake case. `Bound<T: RouteModel>` is an extractor for any such `T`. | `model-macros/src/model.rs:963`, `http/src/routing/model.rs:104` | A generic handler takes `Bound<M>`, and the route URI uses `{M::PARAMETER}`. |
+| Migrations are compiled in by `migrations!`, forward-only and hand-written. `make:migration` only scaffolds. Schema inspection (`columns(table)`, `has_column`) exists. | `docs/migrations.md`, `docs/schema.md` | Migrations are not generated from fields. A test checks that fields match the table instead (Section 4.3). |
+| `#[model]` derives `Serialize`. Inertia `props!` accepts any `Serialize` and supports lazy and deferred props. | `docs/models.md`, `docs/inertia.md` | Field values and schema go to the page as plain JSON. Reference fields can load their options lazily. |
+
+Not verified yet. Phase 1 spikes check these before the code depends on them:
+
+1. A generic `async fn store<M: ContentType>(..)` instantiated as `entries::store::<Article>` registers on the router. `#[laravel::auth::page(home)]`, which Article's `index` uses today, may not accept generics.
+2. A generic `UpdateBuilder<M>` can be awaited. Both builders are public as `laravel::model::{CreateBuilder, UpdateBuilder}`, but only the model-specific wrapper such as `ArticleUpdate` is known to be awaitable today.
+3. `Bound<M>` (public as `laravel::routing::Bound`) gives the same `404` as binding a model argument directly.
+
+If item 1 fails, each type keeps five one-line handlers that delegate to the generic functions (`pub async fn store(r: Request) -> .. { entries::store::<Article>(r).await }`). That costs about 15 lines per type and changes nothing else in this design.
+
+## 3. Prior art: what to borrow
+
+**Drupal** splits a field into three plugins. The *field type* covers storage schema, data definition and constraints. The *widget* is the form element. The *formatter* is the display. Field storage config (shared per entity type) is separate from field instance config (per bundle, with label and required). Every field gets its own table (`node__field_x`), with revisions.
+
+- Borrow the three-way split. In this design the field type is a Rust struct that owns storage type, rules and decoding. The widget is a React component chosen by the field's `kind`. The formatter is a Rust `public_value` that runs on the server.
+- Do not borrow the runtime config entities, a table per field, or config sync. Seymour's types are compiled in. A column on the type's own table keeps typed queries, unique indexes and foreign keys.
+
+**Laravel Nova and Filament** declare fields in code on a resource class, separate from the model: `Text::make('Title')->rules('required', 'max:255')->sortable()->hideFromIndex()`. One list drives the index columns, the forms, validation and display. Filament splits the form schema from the table columns.
+
+- Borrow fluent field builders in code, rules attached to the field, and one field list with per-field flags for index and form visibility. Nova's single list fits better than Filament's two schemas while there are only a few types.
+- Do not borrow dynamic attribute access (`$model->{$attribute}`). Typed `Column<M, T>` gives the same reach with compile-time checks.
+
+## 4. Design
+
+### 4.1 Shape
+
+```text
+#[model] struct Article         <- storage: Rust types, DB defaults, system columns (hand-written)
+impl ContentType for Article    <- labels, paths, field list, content rules (hand-written)
+  fields(): Text(title), Slug(slug), RichTextField(body)
+                 |
+                 v
+src/content/  Field trait, Fields<M>, schema, validation pipeline (core, written once)
+src/content/fields/  text.rs slug.rs rich_text.rs (+ boolean, date, reference later)
+src/http/handlers/admin/entries.rs  generic index/create/store/edit/update
+resources/js/components/fields/     one widget per kind + typed registry
+resources/js/pages/Admin/Entries/   generic Index, Create, Edit pages
+```
+
+The `#[model]` struct remains the source of truth for storage. The `ContentType` impl is the source of truth for what editors see and may change. Columns that are not in `fields()` cannot be written through the generic handlers, such as `id`, `status`, `published_at` and the timestamps. This gives the same mass-assignment protection as a fill struct.
+
+### 4.2 The Field abstraction
+
+There are two traits. `Field<M>` is the typed trait that field authors implement. `AnyField<M>` is the object-safe trait the core stores in a list, implemented once for every `Field<M>` by a blanket impl.
+
+```rust
+// src/content/field.rs (sketch, names provisional)
+pub trait Field<M: ContentType>: Send + Sync + 'static {
+    /// The model column's Rust type: `String`, `Option<Date>`, `RichText`, `u64`...
+    type Value: Serialize + DeserializeOwned + Clone + Send + Sync + 'static;
+
+    /// The widget the admin form renders, such as "text" or "richText".
+    const KIND: &'static str;
+
+    fn column(&self) -> Column<M, Self::Value>;
+    fn label(&self) -> &'static str;
+
+    /// Settings the widget needs, such as `{ "maxLength": 255 }`. Never secrets or other rows.
+    fn config(&self, entry: Option<&M>) -> serde_json::Value { json!({}) }
+
+    /// The value a new entry's form starts with.
+    fn initial(&self) -> serde_json::Value;
+
+    /// Cleans the submitted value before rules run: trim, lowercase...
+    fn normalize(&self, value: &mut serde_json::Value) {}
+
+    /// Rules on the field's own path. `entry` is `Some` on update, for `unique(..).ignore(id)`.
+    fn rules(&self, entry: Option<&M>) -> Vec<Rule>;
+
+    /// Turns the submitted JSON into the column value, after the rules passed.
+    fn decode(&self, value: serde_json::Value) -> Result<Self::Value, FieldError>;
+
+    /// Checks that need the decoded value or the stored entry: blank documents, locked slugs.
+    fn check(&self, value: &Self::Value, entry: Option<&M>) -> Result<(), FieldError> { Ok(()) }
+
+    /// The value the admin form edits. Defaults to the serialized column value.
+    fn admin_value(&self, value: &Self::Value) -> serde_json::Value { to_value(value) }
+
+    /// The value a public page receives (the formatter). Rich text returns escaped HTML.
+    fn public_value(&self, value: &Self::Value) -> serde_json::Value { to_value(value) }
+}
+```
+
+`AnyField<M>` wraps these in object-safe methods that work on `serde_json::Value`. The important ones are `write_create(&self, CreateBuilder<M>, Value) -> CreateBuilder<M>` and `write_update(..)`, which call `builder.set(self.column(), decoded)`. Because the typed value never leaves the blanket impl, the core needs no `match` on field kinds.
+
+Each responsibility the brief lists maps onto this trait as follows:
+
+| Concern | Where it lives |
+| --- | --- |
+| Value type | `Field::Value`, which must equal the `#[model]` field type because `column()` returns `Column<M, Self::Value>` |
+| Storage | The model field and the migration. One column per field, using `string`, `text`, `boolean`, `date` or `foreign_id`, and `jsonb` only for structured values such as `RichText`. There is no shared JSON blob (Section 8, option A). |
+| Server validation | `rules` (framework rules, which run first), then `decode` (type and shape), then `check` (semantics). All three report at the field's name, with dot paths below it. |
+| Required or optional | The column type decides. `Text::new(Article::title)` needs `Column<M, String>` and adds `Rule::required()`. `Text::optional(Page::subtitle)` needs `Column<M, Option<String>>` and marks the field nullable. A field that says required while its column is `Option`, or the reverse, does not compile. |
+| Defaults | `initial()` is the starting value of the create form, such as `""`, an empty document or `false`. Database defaults stay in the migration and `#[default]`. A content type may override the starting value with `.initial(..)`. |
+| Field config | Builder methods on the field struct, such as `.max_length(120)`, `.multiline()` and `.prefix("/pages/")`, read by `rules` and exposed to the widget through `config`. |
+| Admin input | `KIND` and `config` go to Inertia as the schema (4.5). The React registry picks the widget by `kind`. |
+| Public rendering | `public_value`, called by hand-written public handlers through a helper (4.7). |
+
+`FieldError` is a message, `"Write something in the body."` for example, plus an optional sub-path for errors deeper in a value. The pipeline adds it to `InvalidInput` under `name` or `name.sub.path`.
+
+### 4.3 Declaring a content type
+
+```rust
+// src/models/article.rs (Article itself is unchanged)
+impl ContentType for Article {
+    const LABEL: &'static str = "Article";
+    const PLURAL: &'static str = "Articles";
+    const ADMIN_PATH: &'static str = "articles"; // /admin/articles
+    const PUBLIC_PATH: &'static str = "/articles/";
+
+    fn fields() -> Fields<Self> {
+        Fields::new()
+            .add(Text::new(Self::title, "Title").max_length(255))
+            .add(
+                Slug::new(Self::slug, "Slug")
+                    .unique()
+                    .locked_when(Self::is_slug_locked)
+                    .locked_message("This article has been published, so its slug can't change."),
+            )
+            .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn admin_order() -> impl Fn(Query<Self>) -> Query<Self> { .. } // updated_at desc, id desc
+}
+
+impl Article {
+    fn is_slug_locked(&self) -> bool {
+        self.published_at.is_some()
+    }
+}
+```
+
+The `ContentType` trait sketch:
+
+```rust
+pub trait ContentType: Model + RouteModel + Serialize {
+    const LABEL: &'static str;
+    const PLURAL: &'static str;
+    const ADMIN_PATH: &'static str;
+    const PUBLIC_PATH: &'static str;
+    const CREATED_MESSAGE: &'static str = "Saved.";
+    const UPDATED_MESSAGE: &'static str = "Changes saved.";
+
+    fn fields() -> Fields<Self>;
+    fn title(&self) -> &str;
+
+    /// Rules across fields, after each field passed on its own. Most types need none.
+    async fn check(input: &Decoded<Self>, entry: Option<&Self>, errors: &mut InvalidInput) -> laravel::Result<()> { Ok(()) }
+}
+```
+
+**Why a trait and not a macro.** `#[model]` has to see a concrete struct with concrete field types, and its expansion is the framework's business. A `ContentType` impl next to it is ordinary Rust that rustdoc, rust-analyzer and clippy all understand. The cost is that each field name appears twice: once in the struct and once as `Self::title` in `fields()`. The second occurrence is a typed path, so the compiler catches a typo or a type mismatch. A forgotten field still compiles and becomes a column editors can't reach. Section 7 adds a test for that.
+
+**What stays hand-written per type:**
+
+- The `#[model]` struct, its enums, factory and migration.
+- Domain rules that are not field rules: the publishing workflow, who may publish and what publishing does. In this design the slug lock moves into `Slug::locked_when`, because Page will want the same rule and only the predicate differs.
+- Public pages and their handlers, which use `public_value` helpers.
+- Extra admin actions as focused sub-resources, such as `article_publication` today.
+
+**Migrations.** Fields do not generate migrations. Migrations are forward-only and reviewed, and generating DDL from code would make a field-type change rewrite schema without anyone noticing. Instead:
+
+1. An integration test, `every_content_type_matches_its_table`, loops over the registered types. Through the schema inspector it checks that each field's column exists and that its nullability matches whether the field is optional. It also checks that every model column is either in `fields()` or on the type's `SYSTEM_COLUMNS` list (`id`, `status`, `published_at`, timestamps). That second check catches the forgotten field.
+2. Later and optional: each field exposes a `column_hint()` (`string`, `jsonb`, `foreign_id`, …), and a `content:migration Page` console command prints a migration body for a developer to paste and edit.
+
+### 4.4 Built-in field types and how new ones plug in
+
+Each field type is one Rust file in `src/content/fields/`, one React widget in `resources/js/components/fields/`, one member of the TypeScript `FieldSchema` union and one registry line. The validation pipeline, handlers, form and pages stay as they are.
+
+| Field | Column type | Rules and decode | Widget (`kind`) | `public_value` |
+| --- | --- | --- | --- | --- |
+| `Text` | `String` / `Option<String>` | `required`, `max_length(n)`; normalize trims | `text`: `<input>`, or `<textarea>` with `.multiline()` | the string |
+| `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true | the string |
+| `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
+| `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
+| `Date` (later) | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
+| `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
+| `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
+
+`Reference` and `Media` show why storage stays per column. A foreign key with `constrained()` keeps the reference honest, and a JSON blob can't do that.
+
+Rich text needs two changes on top of what exists:
+
+- **Trimming.** `trim_strings` skips only a top-level `body` key. A rich-text field named anything else would lose the spaces between formatted runs, which `spaces_between_formatted_runs_survive_saving` guards against. Change the exemption from the key name to the value's shape, so that a top-level object whose `type` is `"doc"` is never trimmed. The `Text` and `Slug` fields also trim in `normalize`, so they don't depend on the middleware.
+- **Formats.** `RichText` sets the strictest allowed set (h2, h3, lists, quote, bold, italic, safe links). A field can only narrow that set, for example `.without_headings()`, enforced in `check` and passed to the toolbar through `config`. It cannot widen it, because widening would change `RichText` and the editor schema, which the rich-text fixture check guards. Whether to support narrowing at all is open question 4.
+
+### 4.5 What the server sends to Inertia
+
+Admin pages get one schema and one value map. The input shape stays flat (`{ title, slug, body }`), as today, so request payloads and the existing tests don't change.
+
+```json
+{
+  "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "publicPath": "/articles/" },
+  "fields": [
+    { "name": "title", "kind": "text", "label": "Title", "required": true, "config": { "maxLength": 255, "multiline": false } },
+    { "name": "slug", "kind": "slug", "label": "Slug", "required": true,
+      "config": { "maxLength": 255, "prefix": "/articles/", "locked": false,
+                  "hint": "Lowercase letters, numbers and hyphens. It locks when the article is first published.",
+                  "lockedHint": "Locked: this article has been published, so its address may already be shared." } },
+    { "name": "body", "kind": "richText", "label": "Body", "required": true, "config": {} }
+  ],
+  "entry": {
+    "id": 7,
+    "values": { "title": "…", "slug": "…", "body": { "type": "doc", "content": [] } },
+    "publication": { "status": "draft", "publishedAt": null }
+  }
+}
+```
+
+`entry` is absent on Create, and the form starts from each field's `initial`. `publication` is present only for types that publish (Section 6). Field `config` is computed per entry, which is how the slug's `locked` reaches the widget. The schema is always built on the server, so the client can't change it in a way that matters: the server validates against its own field list.
+
+### 4.6 Generic admin CRUD
+
+**Routes.** A helper registers the same URIs Article uses today:
+
+```rust
+// src/routes/web.rs, inside the /admin group
+admin::entries::routes::<Article>(route);
+admin::entries::routes::<Page>(route);
+
+// src/http/handlers/admin/entries.rs
+pub fn routes<M: ContentType>(route: &mut Router) {
+    let base = format!("/{}", M::ADMIN_PATH);
+    let member = format!("{base}/{{{}}}", M::PARAMETER);
+
+    route.get(&base, index::<M>).with_head(Head::new().title(M::PLURAL));
+    route.get(&format!("{base}/create"), create::<M>).with_head(..);
+    route.post(&base, store::<M>);
+    route.get(&format!("{member}/edit"), edit::<M>).with_head(..);
+    route.put(&member, update::<M>);
+}
+```
+
+The admin nav loops over the registered types, passed as a shared Inertia prop (`adminNav: [{ label, href }]`), so `AdminLayout` stops hard-coding Articles.
+
+**Handlers** follow the usual resource verbs (`index`, `create`, `store`, `edit`, `update`). `destroy` arrives once deleting is a product decision. `store` and `update` share one pipeline:
+
+1. `let mut input: Map<String, Value> = request.parse()?;` Only keys named in `fields()` are read later, so any extra keys are ignored.
+2. Each field runs `normalize` on its own key.
+3. Build `Rules` from every field's `rules(entry)` and `label`, then `rules.validate(&input)`. Any `Invalid` errors go into an `InvalidInput`.
+4. For each field with no errors yet, run `decode` then `check`, adding any `FieldError` at `name` or `name.sub`.
+5. `M::check(&decoded, entry, &mut errors)` handles rules that span fields.
+6. If `errors` is not empty, return `Err(errors.into())`. The user gets every error at once. Today's handlers stop at the first `invalid!`.
+7. Write through `CreateBuilder` or `UpdateBuilder` with each field's `write_*`, then `redirect!` to edit with `M::CREATED_MESSAGE` or `M::UPDATED_MESSAGE`.
+
+The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> laravel::Result<Decoded<M>>`. Handlers stay thin, and tests run it through HTTP feature tests like the ones that exist.
+
+**Error shape.** Errors use the framework's: the `errors` prop for Inertia, and a `422` `{ message, errors: { "body": ["…"], "body.content.0": ["…"] } }` for JSON clients. Each field owns its name and any path below it. The generic form gives a field the first error whose key is `name` or starts with `name.`, which `ArticleForm` already does for `body`.
+
+**Authorization.** Today the `Authenticate` middleware on the `/admin` group means any signed-in user can edit. That stays. A later `ContentType::policy()` hook can add per-type policies without changing the handlers.
+
+**React side.**
+
+```ts
+// resources/js/components/fields/types.ts (sketch)
+export type FieldSchema =
+    | { kind: 'text'; name: string; label: string; required: boolean; config: { maxLength: number; multiline: boolean } }
+    | { kind: 'slug'; name: string; label: string; required: boolean; config: { maxLength: number; prefix: string; locked: boolean; hint: string; lockedHint: string } }
+    | { kind: 'richText'; name: string; label: string; required: boolean; config: Record<string, never> };
+
+export interface WidgetProps<S extends FieldSchema> {
+    schema: S;
+    value: unknown;            // each widget narrows its own value type
+    onChange: (value: unknown) => void;
+    onLoad?: (value: unknown) => void; // rich text normalizes on mount
+    error?: string;
+}
+
+// registry.ts: the mapped type makes tsc fail when a kind has no widget
+export const widgets: { [K in FieldSchema['kind']]: ComponentType<WidgetProps<Extract<FieldSchema, { kind: K }>>> } = {
+    text: TextWidget,
+    slug: SlugWidget,
+    richText: RichTextWidget,
+};
+```
+
+`EntryForm.tsx` replaces `ArticleForm.tsx`. It renders `fields.map(schema => widgets[schema.kind])`, and it takes over two behaviours from `ArticleForm`, applied to each field:
+
+- After a successful `put`, the server's saved values become the new baseline for any field the user hasn't edited since sending. This covers the trimmed title and the lowercased slug.
+- A widget's `onLoad` value becomes that field's default, so a freshly mounted rich-text editor doesn't mark the form dirty.
+
+`Admin/Entries/{Index,Create,Edit}.tsx` replace the three Article admin pages. `Edit` shows `StatusBadge` and `PublicationControls` when `entry.publication` is present.
+
+**Keeping Rust and TypeScript in step.** A Rust unit test writes `tests/fixtures/field-schemas.json` with one sample schema per built-in kind. `scripts/field-schema-fixture.mjs --check` then fails when a kind or config key has no matching registry entry. This copies `rich-text-fixture.mjs` and runs in `scripts/check` next to it. Generating TypeScript types with `ts-rs` or `specta` would remove the hand-kept union but add a dependency. Revisit it once there are about six kinds.
+
+**Bundle split.** Only admin pages import `EntryForm` and the registry, so TipTap stays out of public pages. `scripts/public-bundle-check.mjs` keeps its list, and each new public page joins it in the same PR that adds the page.
+
+### 4.7 Public rendering
+
+Public handlers stay per type. They call a helper:
+
+```rust
+let props = Article::fields().public_values(&article); // { title, slug, body: "<p>…</p>" }
+```
+
+Article's public handler does not change in this plan, which keeps `bodyHtml` and the current `Articles/Show` props exactly as they are. Page's public handler uses the helper from the start. Moving Article to the helper later would be a separate, small PR that renames a prop.
+
+## 5. Adding a field type: worked example (Boolean, with Page)
+
+1. `src/content/fields/boolean.rs`: `pub struct Boolean<M> { column: Column<M, bool>, label, initial: bool }`, `impl Field<M> for Boolean<M>` with `KIND = "boolean"`, no rules, and `decode` through serde.
+2. `resources/js/components/fields/BooleanWidget.tsx`: a labelled checkbox with error text.
+3. Add one union member to `types.ts`, one registry line and one fixture sample.
+4. Use it: `.add(Boolean::new(Self::show_in_nav, "Show in navigation"))`.
+
+Nothing in `src/content/{field,fields_list,pipeline}.rs`, `entries.rs`, `EntryForm.tsx` or the generic pages changes. Phase 4 checks exactly that with `git diff --stat`.
+
+## 6. Publishing
+
+Publishing stays hand-written domain logic. Once a second type needs it, it becomes an opt-in trait:
+
+```rust
+pub trait Publishable: ContentType {
+    fn status(&self) -> Status;
+    fn published_at(&self) -> Option<Timestamp>;
+    async fn publish(&mut self) -> laravel::Result<()>;   // sets status and first published_at
+    async fn unpublish(&mut self) -> laravel::Result<()>; // keeps published_at, so the slug stays locked
+}
+```
+
+A generic sub-resource `admin::entry_publication::{store, destroy}::<M: Publishable>` replaces `article_publication`. The publication POST and DELETE URIs stay the same. This waits for Page and depends on open question 2. Until then, `article_publication.rs` stays as it is and the generic Edit page reads `publication` from a `ContentType::publication(&self) -> Option<Publication>` hook, which defaults to `None`.
+
+## 7. Moving Article across without regressions
+
+Article's table, model, factory, URLs and request payloads do not change. The work replaces the code that handles them. What protects each behaviour:
+
+| Behaviour | Protected by |
+| --- | --- |
+| Guests redirected or given 401 | `guests_cannot_reach_the_article_admin` (unchanged). Generic routes sit in the same `Authenticate` group. |
+| Draft saved, slug lowercased, body stored | `editors_can_save_a_draft` (unchanged) |
+| Spaces between formatted runs kept; title and slug trimmed | `spaces_between_formatted_runs_survive_saving` (unchanged). Depends on the trim exemption keyed on shape (4.4). |
+| Disallowed body content rejected at `body` | `a_body_the_types_do_not_allow_is_rejected` (unchanged): `decode` errors land at `body` |
+| Blank body message | `a_blank_body_is_rejected` (unchanged): `not_blank("Write something in the body.")` |
+| Slug format and uniqueness | `slugs_must_be_well_formed_and_unique` and `an_update_cannot_take_another_articles_slug` (unchanged) |
+| Update keeps its own slug | `editors_can_update_a_draft_keeping_its_own_slug`: the `PUT` part is unchanged (`unique().ignore(entry.id)`) |
+| Slug lock after publishing, including after unpublishing | `the_slug_locks_once_published` and `a_never_published_draft_can_change_its_slug` (unchanged): `Slug::locked_when` with the same message |
+| Publish, unpublish, public pages | `tests/article_publication.rs` and `tests/articles.rs` (unchanged in Phases 1–3) |
+| Editor and Rust types agree | `rich-text-fixture.mjs --check` and `it_round_trips_what_the_editor_saves` (unchanged; `RichText` and `extensions.ts` are untouched) |
+| No editor code on public pages | `public-bundle-check.mjs` (unchanged list) |
+
+Test edits that the change requires, listed so a reviewer can check that nothing else moved:
+
+- `tests/admin_articles.rs`:
+  - `.component("Admin/Articles/Index" | "Create" | "Edit")` becomes `"Admin/Entries/…"` (3 assertions).
+  - `.has_count("articles", 2)` becomes `.has_count("entries", 2)`.
+  - `.equals("article.slug", "mine")` becomes `.equals("entry.values.slug", "mine")`.
+- New: one test that the Edit page's `fields` prop lists `title`, `slug` and `body` with their kinds, and that `slug`'s `config.locked` is true for a published article.
+- New: `every_content_type_matches_its_table` (4.3).
+- New unit tests, with no database, in `src/content/fields/*.rs` for `normalize`, `decode` and `check`. Examples: the slug trims and lowercases, a locked slug rejects a change, a blank rich-text document fails `not_blank`, and a `Text` max length appears in `config`.
+
+UI checks that need a browser, run by hand on a dev server before each UI PR merges:
+
+- Create shows empty fields.
+- Errors appear under the right field, with `aria-invalid` and `aria-describedby` set.
+- A freshly loaded rich-text editor is not marked dirty.
+- The trimmed title and lowercased slug come back as the new baseline.
+- The slug is disabled with the locked hint once published.
+- The publication controls still work with unsaved edits.
+
+The writing-tests rules mean a new end-to-end test is only worth it for the editing journey. Whether to add one is left to the owner, not built into the plan.
+
+## 8. Alternatives considered
+
+| Option | For | Against | Verdict |
+| --- | --- | --- | --- |
+| A. One `entries` table with a `type` column and a jsonb `fields` blob (Statamic and postmeta style) | No migration per type, and new fields are free | Loses typed columns, typed queries, real unique indexes (slug uniqueness per type would need expression indexes) and foreign keys for references. Runtime flexibility is not needed, because types are compiled in. | Rejected |
+| B. A proc-macro `#[content_type]` that generates the model, fields and fill structs from one annotated struct | No duplication | Needs a proc-macro crate and a workspace. It depends on how `#[model]` expands, it is harder to debug, and it adds compile time. | Deferred. Revisit after three types if repeating field names hurts. |
+| C. A `macro_rules! content_type!` that emits the struct and the `fields()` | Less duplication, no new crate | Hides the struct from rust-analyzer and rustdoc, and still emits `#[model]` attributes indirectly | Deferred, like B |
+| D. Keep handlers per type and extract only shared widgets and validation helpers, as a library rather than a framework | The least abstraction | Every type still copies index, create, store, edit and update, two request structs and a page per action | The fallback if the Page step (Phase 4) shows the generic layer isn't paying for itself |
+| E. Generic `#[laravel::input]` structs (`EntryInput<M>`) through `Valid<T>` and `ValidatesRequest::rules` | Reuses `Valid<T>` and keeps old input | The struct would still need a typed field per column. Hand-implementing `Validate` touches the private `Project` trait. | Rejected. The plan reads the raw map plus `Rules` and decodes with serde. |
+| F. Generate TypeScript types from Rust (`ts-rs`, `specta`) | No hand-kept TypeScript union | Adds a dependency and a build step | Deferred. The fixture check covers drift for now. |
+| G. A server-driven form for every type, with no override | Simplest | Some types will want a custom layout | Generic pages by default. A type may set `const ADMIN_COMPONENT` to its own page that reuses `EntryForm`. |
+
+## 9. Open questions for the owner
+
+1. **Page URLs.** Should pages be served at `/pages/{slug}` or at the root (`/{slug}`)? The root is nicer for "About" pages, but it collides with existing and future routes and with the fallback. This is needed before Phase 4.
+2. **Does Page publish?** Page could use the same draft and publish workflow as Article, which brings Phase 5 (`Publishable`) forward, or always be live. This decides whether publishing is generalized now or later.
+3. **Admin URLs.** Should each type keep its own admin path (`/admin/articles`, `/admin/pages`, recommended because it keeps today's URLs), or move to a generic `/admin/entries/{type}`?
+4. **Rich-text profiles.** Should every rich-text field use one shared allowed set, or should fields be able to narrow it (a summary field without headings)? Narrowing costs a `check` and toolbar config. Widening would change `RichText` and the fixture.
+5. **Duplication.** Is it acceptable that field names appear in both the `#[model]` struct and `fields()`, with types checked by the compiler and forgotten fields caught by a test? Or should the proc macro (option B) come earlier?
+6. **Revisions.** Are revisions or edit history on the roadmap? Columns on the type's table work either way, but revisions would add a table per type, or a shared jsonb snapshot table. It is better to know before Reference and Media land.
+
+## 10. Phased build plan
+
+Each phase is one PR off `main`. `scripts/check` passes before every merge.
+
+| # | PR | Scope | How it's verified |
+| --- | --- | --- | --- |
+| 0 | This document | Design and owner decisions on Section 9 | Review |
+| 1 | Field core behind Article's existing handlers | Spike the unverified points in Section 2 first. Add `src/content/` (`Field`, `AnyField`, `Fields`, the pipeline, `ContentType`), the `Text`, `Slug` and `RichTextField` fields, and `impl ContentType for Article`. Rewrite `admin::articles::{store, update}` to call `Fields::<Article>::validate` and write through the builders, then delete `StoreArticle` and `UpdateArticle`. Change the trim middleware exemption to key on shape. Pages and routes don't change. | Every existing test passes without edits. New unit tests for field `normalize`, `decode` and `check`. This proves validation and the write path end to end with no UI change. |
+| 2 | Schema-driven form | The `fields` and `entry` props on Article Create and Edit. `EntryForm` plus the `text`, `slug` and `richText` widgets and the typed registry. The Article pages render `EntryForm`. `field-schema-fixture.mjs --check` goes into `scripts/check`. | `tsc`, `vp check`, the public-bundle check, a new props test, and the manual browser checklist (Section 7) |
+| 3 | Generic handlers and pages | `admin::entries::{routes, index, create, store, edit, update}::<M>`, `Admin/Entries/*` pages and the admin nav from shared props. Delete `admin/articles.rs`, `ArticleForm.tsx` and `Admin/Articles/*`. | The 5 listed test edits only. `laravel route:list` shows the same methods and URIs as before. Manual checklist again. |
+| 4 | Page, the proving step | Page model, migration, factory, `impl ContentType` (title, slug, body, plus `show_in_nav` using the new `Boolean` field), public `Pages/Show` with `public_values`, and the public-bundle list updated. | Page feature tests cover only Page-specific behaviour: admin routes exist, a boolean saves, the public page renders. `every_content_type_matches_its_table` covers Page. `git diff --stat main` shows no changes to the core files listed in Section 5, apart from the new `boolean` field and widget. That is the evidence the abstraction holds. |
+| 5 | `Publishable` | The trait plus a generic `entry_publication` sub-resource. Article and Page (if it publishes) use it, and `article_publication.rs` is deleted. | `tests/article_publication.rs` passes unchanged, plus the same tests for Page. |
+| 6 | `Date` | The field and widget | Unit tests and one feature test on whichever type gets a date |
+| 7 | `Reference<T>` | The field, the combobox widget, the lazy options prop or search route, and batch loading for public pages | Feature tests for `exists` validation and the options endpoint; a query-count check on the public page |
+| 8 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
+
+If Phase 4 shows that Page needed changes to the core beyond adding a field, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
