@@ -30,9 +30,11 @@ Seymour is a headless CMS built on Laravel for Rust, served as a JSON API. It ha
 - Don't use `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or `println!` in application code; return `laravel::Result` and use `tracing`. In tests, prefer returning `laravel::Result<()>` with `?`; add a scoped `#[expect(...)]` only where that doesn't fit.
 - `unsafe` is forbidden.
 - Adding a dependency: use `cargo add`, keep `Cargo.lock` committed, and expect `scripts/check` to reject unused crates, non-crates.io sources and licences outside `deny.toml`'s allow list. Change `deny.toml` only with a stated reason.
+- Updating crates: `cargo update` within the semver ranges; beyond a range, change the requirement deliberately (edit `Cargo.toml` or `cargo add <crate>@<version>`). Run `scripts/check` and land it in a pull request. No Dependabot or Renovate.
 
 ## Conventions
 
+- Content types are defined in Rust code, not created by editors at runtime.
 - Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
