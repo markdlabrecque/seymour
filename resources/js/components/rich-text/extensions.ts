@@ -31,7 +31,11 @@ export const richTextExtensions: AnyExtension[] = [
         },
     }),
     // TipTap adds `target`, `rel`, `class` and `title` to links; the stored format keeps only `href`.
+    // With autolink on, TipTap also makes links inclusive, so text typed after a link joined it.
     Link.extend({
+        inclusive() {
+            return false;
+        },
         addAttributes() {
             return {
                 href: {
