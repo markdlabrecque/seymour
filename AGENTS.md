@@ -1,31 +1,37 @@
 # Laravel for Rust Application
 
-Seymour is a headless CMS built on Laravel for Rust, served as a JSON API. It has no frontend: the `inertia` and `minijinja` framework features are disabled, so handlers return JSON (`Json(...)`, models, or `laravel::Result<T>`), never `inertia::render` or views. Skill examples that use Inertia don't apply here.
+Seymour is a CMS built on Laravel for Rust, with an Inertia + React + TypeScript + Tailwind frontend served from `web` routes. JSON API routes live in `src/routes/api.rs`.
 
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
-- `src/http/middleware/` — Application middleware. Add `src/http/handlers/`, organized by resource, with the first handler.
+- `src/http/handlers/` — Request handlers organized by resource.
+- `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
+- `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
 
-- Run every check before you commit: `scripts/check` (format, clippy, rustdoc, tests, cargo-deny, cargo-shear). CI runs the same script as the `Check` job.
+- Run every check before you commit: `scripts/check` (Rust format, clippy, rustdoc; `npm ci`, `vp check`, `tsc`, frontend build, `npm audit`; tests, cargo-deny, cargo-shear). CI runs the same script as the `Check` job.
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`). Tests need PostgreSQL at `DATABASE_URL`.
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets -- -D warnings`
 - Format Rust: `cargo fmt`
-- One-time tool setup: `cargo install --locked cargo-deny@0.22.3 cargo-shear@1.14.1` (versions match CI).
+- Typecheck frontend: `npm run types:check`
+- Lint/format frontend: `npm run check` / `npm run check:fix`
+- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- One-time tool setup: `cargo install --locked cargo-deny@0.22.3 cargo-shear@1.14.1` (versions match CI), and the Node version pinned in `package.json` `devEngines.runtime`.
 
 ## Guardrails
 
 - The toolchain is pinned in `rust-toolchain.toml`; `rust-version` in `Cargo.toml` is the framework's MSRV. Bump either deliberately, in its own commit.
+- Node is pinned in `package.json` `devEngines.runtime`; npm refuses any other version. Frontend lint rules (React hooks, accessibility, no `any`, warnings denied) live in `vite.config.ts`'s `lint` block and strict TypeScript in `tsconfig.json`. Don't weaken them; disable a rule only on the smallest scope, with a reason.
 - Lints live in `Cargo.toml` `[lints]`. Don't weaken them globally. To relax one, use `#[expect(lint, reason = "...")]` on the smallest item that needs it; `#[allow]` is itself linted.
 - Don't use `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or `println!` in application code; return `laravel::Result` and use `tracing`. In tests, prefer returning `laravel::Result<()>` with `?`; add a scoped `#[expect(...)]` only where that doesn't fit.
 - `unsafe` is forbidden.
@@ -51,4 +57,5 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
+- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
