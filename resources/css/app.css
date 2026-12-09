@@ -12,3 +12,37 @@
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 }
+
+/* Article bodies are HTML rendered by RichText::to_html; style its fixed set of tags. */
+@layer components {
+    .prose-body {
+        @apply text-base leading-7 text-zinc-800;
+    }
+    .prose-body > * + * {
+        @apply mt-5;
+    }
+    .prose-body h2 {
+        @apply mt-10 text-2xl font-semibold tracking-tight text-zinc-900;
+    }
+    .prose-body h3 {
+        @apply mt-8 text-xl font-semibold text-zinc-900;
+    }
+    .prose-body a {
+        @apply text-blue-700 underline underline-offset-2 hover:text-blue-900;
+    }
+    .prose-body ul {
+        @apply list-disc pl-6;
+    }
+    .prose-body ol {
+        @apply list-decimal pl-6;
+    }
+    .prose-body li + li {
+        @apply mt-2;
+    }
+    .prose-body li > p + * {
+        @apply mt-2;
+    }
+    .prose-body blockquote {
+        @apply border-l-4 border-zinc-300 pl-4 text-zinc-600 italic;
+    }
+}
