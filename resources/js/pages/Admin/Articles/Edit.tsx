@@ -1,24 +1,22 @@
-import { useForm } from '@inertiajs/react';
-import type { JSONContent } from '@tiptap/core';
-
-import ArticleForm, { type ArticleFields } from '@/components/admin/ArticleForm';
+import EntryForm, { useEntryForm } from '@/components/admin/EntryForm';
 import PublicationControls from '@/components/admin/PublicationControls';
 import StatusBadge, { type ArticleStatus } from '@/components/admin/StatusBadge';
+import type { Entry, FieldSchema } from '@/components/fields/schema';
 import AdminLayout from '@/layouts/AdminLayout';
 
 interface Props {
     article: {
         id: number;
-        title: string;
         slug: string;
-        body: JSONContent;
         status: ArticleStatus;
-        published_at: string | null;
     };
+    schemaVersion: number;
+    fields: FieldSchema[];
+    entry: Entry;
 }
 
-export default function Edit({ article }: Props) {
-    const form = useForm<ArticleFields>({ title: article.title, slug: article.slug, body: article.body });
+export default function Edit({ article, schemaVersion, fields, entry }: Props) {
+    const form = useEntryForm(fields, entry);
 
     return (
         <AdminLayout>
@@ -36,11 +34,12 @@ export default function Edit({ article }: Props) {
                 />
             </div>
             <div className="mt-6">
-                <ArticleForm
+                <EntryForm
                     form={form}
-                    action={{ method: 'put', url: `/admin/articles/${article.id}` }}
+                    schemaVersion={schemaVersion}
+                    fields={fields}
+                    action={{ method: 'put', url: `/admin/articles/${entry.id}` }}
                     submitLabel="Save changes"
-                    slugLocked={article.published_at !== null}
                 />
             </div>
         </AdminLayout>

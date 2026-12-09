@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::content::Fields;
+use crate::content::{ContentType, Fields, SCHEMA_VERSION};
 use crate::models::{Article, Status};
 
 #[derive(Serialize)]
@@ -36,8 +36,13 @@ pub async fn index() -> laravel::Result<Page> {
     Ok(inertia::render("Admin/Articles/Index", props! { articles }))
 }
 
-pub async fn create() -> Page {
-    inertia::render("Admin/Articles/Create", props! {})
+pub async fn create() -> laravel::Result<Page> {
+    let fields = Article::fields().schema(None)?;
+
+    Ok(inertia::render(
+        "Admin/Articles/Create",
+        props! { schemaVersion => SCHEMA_VERSION, fields },
+    ))
 }
 
 pub async fn store(request: Request) -> laravel::Result<Redirect> {
@@ -48,8 +53,15 @@ pub async fn store(request: Request) -> laravel::Result<Redirect> {
     Ok(redirect!(edit, &article).with("status", "Draft saved."))
 }
 
-pub async fn edit(article: Article) -> Page {
-    inertia::render("Admin/Articles/Edit", props! { article })
+pub async fn edit(article: Article) -> laravel::Result<Page> {
+    let fields = Article::fields();
+    let schema = fields.schema(Some(&article))?;
+    let entry = fields.entry(&article)?;
+
+    Ok(inertia::render(
+        "Admin/Articles/Edit",
+        props! { article, schemaVersion => SCHEMA_VERSION, fields => schema, entry },
+    ))
 }
 
 pub async fn update(mut article: Article, request: Request) -> laravel::Result<Redirect> {

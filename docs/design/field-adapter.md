@@ -108,14 +108,14 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
     /// The model column's Rust type: `String`, `Option<Date>`, `RichText`, `u64`...
     type Value: Serialize + DeserializeOwned + Clone + Send + Sync + 'static;
 
-    /// The widget the admin form renders, such as "text" or "richText".
-    const KIND: &'static str;
+    /// The widget's settings. `Config::KIND` names the widget, such as "text" or "richText".
+    type Config: FieldConfig; // FieldConfig: Serialize { const KIND: &'static str; }
 
     fn column(&self) -> Column<M, Self::Value>;
     fn label(&self) -> &'static str;
 
     /// Settings the widget needs, such as `{ "maxLength": 255 }`. Never secrets or other rows.
-    fn config(&self, entry: Option<&M>) -> serde_json::Value { json!({}) }
+    fn config(&self, entry: Option<&M>) -> Self::Config;
 
     /// The value a new entry's form starts with.
     fn initial(&self) -> serde_json::Value;
@@ -133,12 +133,14 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
     fn check(&self, value: &Self::Value, entry: Option<&M>) -> Result<(), FieldError> { Ok(()) }
 
     /// The value the admin form edits. Defaults to the serialized column value.
-    fn admin_value(&self, value: &Self::Value) -> serde_json::Value { to_value(value) }
+    fn admin_value(&self, value: &Self::Value) -> serde_json::Result<Value> { to_value(value) }
 
     /// The value a public page receives (the formatter). Rich text returns escaped HTML.
     fn public_value(&self, value: &Self::Value) -> serde_json::Value { to_value(value) }
 }
 ```
+
+Phase 2 put `KIND` on the config type rather than on `Field`, so a kind and the settings shape that TypeScript is generated from (4.6) can't disagree. `admin_value` returns a `Result` because serializing can fail in principle, and the handlers pass the error on.
 
 `AnyField<M>` wraps these in object-safe methods that work on `serde_json::Value`. The important ones are `write_create(&self, CreateBuilder<M>, Value) -> CreateBuilder<M>` and `write_update(..)`, which call `builder.set(self.column(), decoded)`. Because the typed value never leaves the blanket impl, the core needs no `match` on field kinds.
 
@@ -232,7 +234,7 @@ pub trait ContentType: Model + RouteModel + Serialize {
 
 ### 4.4 Built-in field types and how new ones plug in
 
-Each field type is one Rust file in `src/content/fields/`, one React widget in `resources/js/components/fields/`, one member of the TypeScript `FieldSchema` union and one registry line. The validation pipeline, handlers, form and pages stay as they are.
+Each field type is one Rust file in `src/content/fields/`, one React widget in `resources/js/components/fields/`, one line in the `kinds()` list that generates the TypeScript `FieldSchema` union (4.6) and one registry line. The validation pipeline, handlers, form and pages stay as they are.
 
 | Field | Column type | Rules and decode | Widget (`kind`) | `public_value` |
 | --- | --- | --- | --- | --- |
@@ -257,14 +259,16 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
 
 ```json
 {
+  "schemaVersion": 1,
   "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "publicPath": "/articles/" },
   "fields": [
-    { "name": "title", "kind": "text", "label": "Title", "required": true, "config": { "maxLength": 255, "multiline": false } },
-    { "name": "slug", "kind": "slug", "label": "Slug", "required": true,
+    { "name": "title", "kind": "text", "label": "Title", "required": true, "initial": "", "config": { "maxLength": 255, "multiline": false } },
+    { "name": "slug", "kind": "slug", "label": "Slug", "required": true, "initial": "",
       "config": { "maxLength": 255, "prefix": "/articles/", "locked": false,
                   "hint": "Lowercase letters, numbers and hyphens. It locks when the article is first published.",
                   "lockedHint": "Locked: this article has been published, so its address may already be shared." } },
-    { "name": "body", "kind": "richText", "label": "Body", "required": true, "config": {} }
+    { "name": "body", "kind": "richText", "label": "Body", "required": true,
+      "initial": { "type": "doc", "content": [{ "type": "paragraph" }] }, "config": {} }
   ],
   "entry": {
     "id": 7,
@@ -274,7 +278,7 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
 }
 ```
 
-`entry` is absent on Create, and the form starts from each field's `initial`. `publication` is present only for types that publish (Section 6). Field `config` is computed per entry, which is how the slug's `locked` reaches the widget. The schema is always built on the server, so the client can't change it in a way that matters: the server validates against its own field list.
+`entry` is absent on Create, and the form starts from each field's `initial`, which each schema carries. `schemaVersion` is `SCHEMA_VERSION` in `src/content/schema.rs`; the generated TypeScript exports the same number, and the form shows a reload notice and disables saving when they differ. It goes up only when the shape of these props changes, not when a kind is added. `publication` is present only for types that publish (Section 6). Field `config` is computed per entry, which is how the slug's `locked` reaches the widget. The schema is always built on the server, so the client can't change it in a way that matters: the server validates against its own field list.
 
 ### 4.6 Generic admin CRUD
 
@@ -323,27 +327,30 @@ The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> larave
 **React side.**
 
 ```ts
-// resources/js/components/fields/types.ts (sketch)
+// resources/js/components/fields/schema.ts: generated from Rust (see "Keeping Rust and TypeScript in step")
 export type FieldSchema =
-    | { kind: 'text'; name: string; label: string; required: boolean; config: { maxLength: number; multiline: boolean } }
-    | { kind: 'slug'; name: string; label: string; required: boolean; config: { maxLength: number; prefix: string; locked: boolean; hint: string; lockedHint: string } }
-    | { kind: 'richText'; name: string; label: string; required: boolean; config: Record<string, never> };
+    | (FieldSchemaOf<TextConfig> & { kind: 'text' })
+    | (FieldSchemaOf<SlugConfig> & { kind: 'slug' })
+    | (FieldSchemaOf<RichTextConfig> & { kind: 'richText' });
 
-export interface WidgetProps<S extends FieldSchema> {
-    schema: S;
-    value: unknown;            // each widget narrows its own value type
-    onChange: (value: unknown) => void;
-    onLoad?: (value: unknown) => void; // rich text normalizes on mount
-    error?: string;
+// types.ts
+export interface WidgetProps<K extends FieldKind> {
+    schema: Extract<FieldSchema, { kind: K }>;
+    value: FieldValue;         // each widget narrows its own value type
+    onChange: (value: FieldValue) => void;
+    onLoad: (value: FieldValue) => void; // rich text normalizes on mount
+    error: string | undefined;
 }
 
-// registry.ts: the mapped type makes tsc fail when a kind has no widget
-export const widgets: { [K in FieldSchema['kind']]: ComponentType<WidgetProps<Extract<FieldSchema, { kind: K }>>> } = {
+// registry.tsx: the mapped type makes tsc fail when a kind has no widget
+const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     text: TextWidget,
     slug: SlugWidget,
     richText: RichTextWidget,
 };
 ```
+
+The registry's `FieldWidget` checks the kind at runtime too. A kind the script has no widget for, such as one added by a deploy that an open page predates, renders an "Unknown field kind" notice in place of the widget instead of crashing the form; the field keeps its value and is sent back unchanged.
 
 `EntryForm.tsx` replaces `ArticleForm.tsx`. It renders `fields.map(schema => widgets[schema.kind])`, and it takes over two behaviours from `ArticleForm`, applied to each field:
 
@@ -352,7 +359,7 @@ export const widgets: { [K in FieldSchema['kind']]: ComponentType<WidgetProps<Ex
 
 `Admin/Entries/{Index,Create,Edit}.tsx` replace the three Article admin pages. `Edit` shows `StatusBadge` and `PublicationControls` when `entry.publication` is present. `PublicationControls` takes its publication URL and public URL from props instead of hard-coding `/admin/articles/` and `/articles/`, and `ArticleStatus` becomes `PublicationStatus`.
 
-**Keeping Rust and TypeScript in step.** A Rust unit test writes `tests/fixtures/field-schemas.json` with one sample schema per built-in kind. `scripts/field-schema-fixture.mjs --check` then fails when a kind or config key has no matching registry entry. This copies `rich-text-fixture.mjs` and runs in `scripts/check` next to it. Generating TypeScript types with `ts-rs` or `specta` would remove the hand-kept union but add a dependency. Revisit it once there are about six kinds.
+**Keeping Rust and TypeScript in step.** The TypeScript schema types are generated from Rust with `ts-rs` (a dev-dependency), replacing the hand-kept union and the `field-schema-fixture.mjs` check this section first proposed; the owner chose this after the halogen review. Each kind's config struct (`TextConfig`, `SlugConfig`, `RichTextConfig`) derives `TS` in test builds. A unit test in `src/content/schema.rs` assembles `resources/js/components/fields/schema.ts` from them, plus the shared `FieldSchemaOf<C>`, the `Entry` props and `FIELD_SCHEMA_VERSION`, and fails when the committed file differs; `UPDATE_FIELD_SCHEMA=1 cargo test --lib content::schema` rewrites it. A second test fails when a content type uses a kind missing from the generator's `kinds()` list. `scripts/check` runs these tests before `vp check` and `tsc`, so the chain is: a Rust field's kind must be generated, and every generated kind must have a widget. The generated file is left out of `vp fmt`, but not out of lint.
 
 **Bundle split.** Only admin pages import `EntryForm` and the registry, so TipTap stays out of public pages. `scripts/public-bundle-check.mjs` keeps its list, and each new public page joins it in the same PR that adds the page.
 
@@ -436,7 +443,7 @@ An entry with no matching route, such as `storage`, is allowed. The test only fa
 
 1. `src/content/fields/boolean.rs`: `pub struct Boolean<M> { column: Column<M, bool>, label, initial: bool }`, `impl Field<M> for Boolean<M>` with `KIND = "boolean"`, no rules, and `decode` through serde.
 2. `resources/js/components/fields/BooleanWidget.tsx`: a labelled checkbox with error text.
-3. Add one union member to `types.ts`, one registry line and one fixture sample.
+3. Add `BooleanConfig` to `kinds()` in `src/content/schema.rs`, regenerate `schema.ts`, and add one registry line.
 4. Use it: `.add(Boolean::new(Self::show_in_nav, "Show in navigation"))`.
 
 Nothing in `src/content/{field,fields_list,pipeline}.rs`, `entries.rs`, `EntryForm.tsx` or the generic pages changes. Phase 5 checks exactly that with `git diff --stat`.
@@ -520,7 +527,7 @@ The writing-tests rules mean a new end-to-end test is only worth it for the edit
 | C. A `macro_rules! content_type!` that emits the struct and the `fields()` | Less duplication, no new crate | Hides the struct from rust-analyzer and rustdoc, and still emits `#[model]` attributes indirectly | Rejected, like B |
 | D. Keep handlers per type and extract only shared widgets and validation helpers, as a library rather than a framework | The least abstraction | Every type still copies index, create, store, edit and update, two request structs and a page per action | The fallback if the Page step (Phase 5) shows the generic layer isn't paying for itself |
 | E. Generic `#[laravel::input]` structs (`EntryInput<M>`) through `Valid<T>` and `ValidatesRequest::rules` | Reuses `Valid<T>` and keeps old input | The struct would still need a typed field per column. Hand-implementing `Validate` touches the private `Project` trait. | Rejected. The plan reads the raw map plus `Rules` and decodes with serde. |
-| F. Generate TypeScript types from Rust (`ts-rs`, `specta`) | No hand-kept TypeScript union | Adds a dependency and a build step | Deferred. The fixture check covers drift for now. |
+| F. Generate TypeScript types from Rust (`ts-rs`, `specta`) | No hand-kept TypeScript union | Adds a dependency and a build step | Adopted in Phase 2 with `ts-rs`, as a dev-dependency checked by a unit test (4.6) |
 | G. A server-driven form for every type, with no override | Simplest | Some types will want a custom layout | Generic pages by default. A type may set `const ADMIN_COMPONENT` to its own page that reuses `EntryForm`. |
 | H. Serve root pages from a `/{slug}` route | An ordinary route that `route!` can link to | It matches every single-segment path, which shadows `public/` files such as `/favicon.ico`, and registration order doesn't change that | Rejected in favour of the web fallback (4.8) |
 | I. One generic admin URL scheme, `/admin/entries/{type}` | One set of routes | Changes today's URLs and turns the type into a runtime string | Rejected (decision 3) |
@@ -547,7 +554,7 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | --- | --- | --- | --- |
 | 0 | This document | Design and owner decisions on Section 9 | Review |
 | 1 | Field core behind Article's existing handlers | Spike the unverified points in Section 2 first. Add `src/content/` (`Field`, `AnyField`, `Fields`, the pipeline, `ContentType`), the `Text`, `Slug` and `RichTextField` fields, and `impl ContentType for Article`. Rewrite `admin::articles::{store, update}` to call `Fields::<Article>::validate` and write through the builders, then delete `StoreArticle` and `UpdateArticle`. Change the trim middleware exemption to key on shape. Pages and routes don't change. | Every existing test passes without edits. New unit tests for field `normalize`, `decode` and `check`. This proves validation and the write path end to end with no UI change. |
-| 2 | Schema-driven form | The `fields` and `entry` props on Article Create and Edit. `EntryForm` plus the `text`, `slug` and `richText` widgets and the typed registry. The Article pages render `EntryForm`. `field-schema-fixture.mjs --check` goes into `scripts/check`. | `tsc`, `vp check`, the public-bundle check, a new props test, and the manual browser checklist (Section 7) |
+| 2 | Schema-driven form | The `fields` and `entry` props on Article Create and Edit. `EntryForm` plus the `text`, `slug` and `richText` widgets and the typed registry. The Article pages render `EntryForm`. TypeScript schema types generated with `ts-rs`, checked in `scripts/check`, plus `schemaVersion` and the unknown-kind fallback (4.5, 4.6). | `tsc`, `vp check`, the public-bundle check, a new props test, and the manual browser checklist (Section 7) |
 | 3 | Generic handlers and pages | `admin::entries::{routes, index, create, store, edit, update}::<M>`, `Admin/Entries/*` pages and the admin nav from shared props. Delete `admin/articles.rs`, `ArticleForm.tsx` and `Admin/Articles/*`. | The 5 listed test edits only. `laravel route:list` shows the same methods and URIs as before. Manual checklist again. |
 | 4 | `Publishable`, on Article alone | Move `Status` to `src/content/publication.rs` (re-exported). Add the `Publishable` trait, the `publication` hook and the generic `entry_publication` sub-resource and routes. `PublicationControls` and `StatusBadge` take URLs and labels from props. Delete `article_publication.rs`. | `tests/article_publication.rs` and the slug-lock tests pass without edits. `laravel route:list` shows the same publication URIs. Manual check that publish and unpublish still work with unsaved edits. |
 | 5 | Page type and admin, the proving step | Page model, migration (unique `slug`, `status` defaulting to `draft`, `published_at`), factory with `published()`, `impl ContentType + Publishable` (title, slug, body, plus `show_in_nav` with the new `Boolean` field). Add `RESERVED` and `Slug::reserved`. Register Page's admin and publication routes, and add Page to the admin nav. No public page yet. | Page feature tests: admin CRUD at `/admin/pages`, the publish, unpublish and slug-lock cases from `article_publication.rs` run for Page, a boolean saves, and `admin` and `Login` are rejected as slugs. `reserved_slugs_cover_every_top_level_route` and `every_content_type_matches_its_table` cover Page. `git diff --stat main` shows no changes to the core files listed in Section 5, apart from the `Boolean` field and widget and the `reserved` option on `Slug`. That is the evidence the abstraction holds. |
@@ -557,3 +564,10 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
 
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
+
+**Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
+
+- Article's Edit page keeps its `article` prop next to `fields` and `entry`, for `StatusBadge`, `PublicationControls` and the unchanged `equals("article.slug", ..)` assertion. Phase 3 drops it with the listed test edit, and Phase 4 replaces it with `entry.publication`.
+- The slug's prefix and hints are `Slug` builder options (`.prefix("/articles/")`, `.hint(..)`, `.locked_hint(..)`), not `M::PUBLIC_PATH` and the lowercase label. A required `PUBLIC_PATH` const would have meant editing the drift test's fixture type in this phase. Phase 3 adds `PUBLIC_PATH` with the `contentType` prop and can default the prefix from it; Phase 4 can derive the hints from `LABEL`.
+- `contentType` and `publication` are not sent yet; they arrive with the generic pages (Phase 3) and `Publishable` (Phase 4).
+- `Text` has no `.multiline()` yet, so `TextConfig` is just `{ maxLength }`, and the text input sets `maxlength` from it.

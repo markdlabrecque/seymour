@@ -1,0 +1,181 @@
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use laravel::model::Model;
+
+use super::ContentType;
+use super::fields_list::Fields;
+
+/// The version of the props that admin forms read: `schemaVersion`, `fields` and `entry`.
+///
+/// Bump it when a change to their shape would mislead a form built for the old one, so a page
+/// served by a newer server than its script can tell. A new field kind doesn't need a bump: the
+/// form shows its "unknown field kind" notice for it.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// The settings a field's admin widget needs, such as a maximum length.
+///
+/// `KIND` names the widget that renders it. `resources/js/components/fields/schema.ts` is generated
+/// from these types, so each kind's settings have one definition.
+pub trait FieldConfig: Serialize {
+    /// The widget the admin form renders, such as `"text"` or `"richText"`.
+    const KIND: &'static str;
+}
+
+/// What the admin form needs to render one field: its widget, label and settings.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FieldSchemaOf"))]
+#[serde(rename_all = "camelCase")]
+pub struct FieldSchema<C> {
+    pub name: &'static str,
+    /// Set from [`FieldConfig::KIND`]; the generated TypeScript narrows it per kind.
+    #[cfg_attr(test, ts(skip))]
+    pub kind: &'static str,
+    pub label: &'static str,
+    pub required: bool,
+    // The value a new entry's form starts with.
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub initial: Value,
+    pub config: C,
+}
+
+/// A stored entry as the admin form edits it: its key and each field's value, by name.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Entry", concrete(K = u64)))]
+pub struct EntryProps<K> {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub id: K,
+    #[cfg_attr(test, ts(type = "Record<string, unknown>"))]
+    pub values: Map<String, Value>,
+}
+
+impl<M: ContentType> Fields<M> {
+    /// Each field's schema, in form order. `entry` is the stored entry on the edit form.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a field's settings or initial value can't be serialized.
+    pub fn schema(&self, entry: Option<&M>) -> laravel::Result<Vec<FieldSchema<Value>>> {
+        Ok(self.iter().map(|field| field.schema(entry)).collect::<Result<_, _>>()?)
+    }
+
+    /// The values the edit form starts from, keyed by field name.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a field's value can't be serialized.
+    pub fn entry<'a>(&self, entry: &'a M) -> laravel::Result<EntryProps<&'a <M as Model>::Key>> {
+        let values = self
+            .iter()
+            .map(|field| Ok((field.name().to_owned(), field.admin_value(entry)?)))
+            .collect::<serde_json::Result<_>>()?;
+
+        Ok(EntryProps {
+            id: M::META.key.get(entry),
+            values,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::{env, fs};
+
+    use serde_json::json;
+    use ts_rs::{Config, TS};
+
+    use super::*;
+    use crate::content::fields::{RichTextConfig, SlugConfig, TextConfig};
+    use crate::models::Article;
+
+    const GENERATED: &str = "resources/js/components/fields/schema.ts";
+    const UPDATE: &str = "UPDATE_FIELD_SCHEMA";
+
+    /// Every field kind the admin form can render, with the settings its widget reads.
+    ///
+    /// A new field type adds its config here, then a widget for the kind in `registry.ts`.
+    fn kinds(config: &Config) -> Vec<(&'static str, String, String)> {
+        fn kind<C: FieldConfig + TS>(config: &Config) -> (&'static str, String, String) {
+            (C::KIND, C::name(config), C::decl(config))
+        }
+
+        vec![
+            kind::<TextConfig>(config),
+            kind::<SlugConfig>(config),
+            kind::<RichTextConfig>(config),
+        ]
+    }
+
+    fn typescript() -> String {
+        let config = Config::new();
+        let kinds = kinds(&config);
+
+        let header = format!(
+            "// Generated from the Rust field types by `src/content/schema.rs`. Don't edit it by hand:\n\
+             // run `{UPDATE}=1 cargo test --lib content::schema` after changing them."
+        );
+        let members: Vec<_> = kinds
+            .iter()
+            .map(|(kind, name, _)| format!("    | (FieldSchemaOf<{name}> & {{ kind: '{kind}' }})"))
+            .collect();
+
+        let mut blocks = vec![header, format!("export const FIELD_SCHEMA_VERSION = {SCHEMA_VERSION};")];
+        blocks.extend(kinds.iter().map(|(_, _, decl)| format!("export {decl}")));
+        blocks.push(format!("export {}", FieldSchema::<()>::decl(&config)));
+        blocks.push(format!("export type FieldSchema =\n{};", members.join("\n")));
+        blocks.push(format!("export {}", EntryProps::<u64>::decl(&config)));
+        blocks.join("\n\n") + "\n"
+    }
+
+    #[test]
+    fn the_generated_typescript_is_current() -> std::io::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(GENERATED);
+        let expected = typescript();
+
+        if env::var_os(UPDATE).is_some() {
+            return fs::write(&path, expected);
+        }
+
+        let actual = fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            actual == expected,
+            "{GENERATED} is stale; run `{UPDATE}=1 cargo test --lib content::schema`"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_kind_a_content_type_uses_is_generated() {
+        let generated: Vec<_> = kinds(&Config::new()).into_iter().map(|(kind, ..)| kind).collect();
+
+        for field in Article::fields().iter() {
+            assert!(
+                generated.contains(&field.kind()),
+                "`{}` is missing from `kinds()` in src/content/schema.rs",
+                field.kind()
+            );
+        }
+    }
+
+    #[test]
+    fn a_schema_lists_each_field_in_order() -> laravel::Result<()> {
+        let schema = Article::fields().schema(None)?;
+
+        let summary: Vec<_> = schema
+            .iter()
+            .map(|field| (field.name, field.kind, field.required))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("title", "text", true),
+                ("slug", "slug", true),
+                ("body", "richText", true)
+            ]
+        );
+        assert_eq!(schema[0].initial, json!(""));
+        assert_eq!(schema[0].config, json!({ "maxLength": 255 }));
+        Ok(())
+    }
+}

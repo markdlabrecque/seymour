@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::content::{ContentType, Field, FieldError};
+use crate::content::{ContentType, Field, FieldConfig, FieldError};
 use crate::support::RichText;
 
 /// A document from the rich-text editor, limited to the nodes and marks [`RichText`] allows.
@@ -33,8 +33,18 @@ impl<M, V: RichTextColumn> RichTextField<M, V> {
     }
 }
 
+/// The `richText` widget's settings: none, because every rich-text field allows the same formats.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RichTextConfig {}
+
+impl FieldConfig for RichTextConfig {
+    const KIND: &'static str = "richText";
+}
+
 impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
     type Value = V;
+    type Config = RichTextConfig;
 
     fn column(&self) -> Column<M, V> {
         self.column
@@ -50,6 +60,10 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
 
     fn initial(&self) -> Value {
         json!({ "type": "doc", "content": [{ "type": "paragraph" }] })
+    }
+
+    fn config(&self, _entry: Option<&M>) -> RichTextConfig {
+        RichTextConfig {}
     }
 
     fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {

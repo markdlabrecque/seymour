@@ -22,7 +22,8 @@ export default defineConfig({
         tabWidth: 4,
         singleQuote: true,
         // TOML belongs to the Rust side (Cargo.toml, deny.toml, rust-toolchain.toml); keep its hand layout.
-        ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**'],
+        // schema.ts is generated from Rust (src/content/schema.rs), which checks it stays current.
+        ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**', 'resources/js/components/fields/schema.ts'],
     },
     plugins: lazyPlugins(() => [
         laravel({

@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::content::{ContentType, Field, FieldError};
+use crate::content::{ContentType, Field, FieldConfig, FieldError};
 
 /// A line or block of plain text, stored in a `String` column, or an `Option<String>` column
 /// with [`Text::optional`].
@@ -49,8 +49,21 @@ impl<M, V: TextColumn> Text<M, V> {
     }
 }
 
+/// The `text` widget's settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TextConfig {
+    pub max_length: Option<usize>,
+}
+
+impl FieldConfig for TextConfig {
+    const KIND: &'static str = "text";
+}
+
 impl<M: ContentType, V: TextColumn> Field<M> for Text<M, V> {
     type Value = V;
+    type Config = TextConfig;
 
     fn column(&self) -> Column<M, V> {
         self.column
@@ -70,6 +83,12 @@ impl<M: ContentType, V: TextColumn> Field<M> for Text<M, V> {
 
     fn initial(&self) -> Value {
         if V::OPTIONAL { Value::Null } else { Value::from("") }
+    }
+
+    fn config(&self, _entry: Option<&M>) -> TextConfig {
+        TextConfig {
+            max_length: self.max_length,
+        }
     }
 
     fn normalize(&self, value: &mut Value) {
@@ -208,5 +227,17 @@ mod tests {
         assert!(Field::<Article>::is_required(&field));
         assert!(!Field::<Article>::is_nullable(&field));
         assert_eq!(Field::<Article>::rules(&field, None).len(), 2);
+    }
+
+    #[test]
+    fn the_max_length_reaches_the_widget() {
+        assert_eq!(
+            Field::<Article>::config(&Text::new(Article::title, "Title").max_length(120), None),
+            TextConfig { max_length: Some(120) }
+        );
+        assert_eq!(
+            Field::<Article>::config(&Text::new(Article::title, "Title"), None),
+            TextConfig { max_length: None }
+        );
     }
 }

@@ -181,3 +181,51 @@ async fn an_update_cannot_take_another_articles_slug(app: Application) -> larave
     assert_eq!(Article::find_or_fail(article.id).await?.slug, "mine");
     Ok(())
 }
+
+#[laravel::test]
+async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let published = create!(Article::factory().published() { slug: "live" }).await?;
+    let draft = Article::factory().create().await?;
+
+    app.get("/admin/articles/create")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Admin/Articles/Create")
+        .equals("schemaVersion", 1)
+        .has_count("fields", 3)
+        .equals("fields.0.name", "title")
+        .equals("fields.0.kind", "text")
+        .equals("fields.0.config.maxLength", 255)
+        .equals("fields.1.name", "slug")
+        .equals("fields.1.kind", "slug")
+        .equals("fields.1.config.prefix", "/articles/")
+        .equals("fields.1.config.locked", false)
+        .equals("fields.2.name", "body")
+        .equals("fields.2.kind", "richText")
+        .equals(
+            "fields.2.initial",
+            json!({ "type": "doc", "content": [{ "type": "paragraph" }] }),
+        )
+        .missing("entry");
+
+    app.get(format!("/admin/articles/{}/edit", published.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Admin/Articles/Edit")
+        .equals("fields.1.name", "slug")
+        .equals("fields.1.config.locked", true)
+        .equals("entry.id", published.id)
+        .equals("entry.values.title", published.title.as_str())
+        .equals("entry.values.slug", "live")
+        .equals("entry.values.body", serde_json::to_value(&published.body)?);
+
+    app.get(format!("/admin/articles/{}/edit", draft.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("fields.1.config.locked", false);
+    Ok(())
+}
