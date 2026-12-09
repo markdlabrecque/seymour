@@ -7,6 +7,7 @@ mod field;
 pub mod fields;
 mod fields_list;
 mod pipeline;
+mod schema;
 
 use laravel::model::Model;
 use laravel::routing::RouteModel;
@@ -15,6 +16,7 @@ use serde::Serialize;
 pub use self::field::{AnyField, Assignment, Field, FieldError};
 pub use self::fields_list::Fields;
 pub use self::pipeline::Decoded;
+pub use self::schema::{EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
 
 /// A model that editors manage through its [`fields`](Self::fields).
 ///

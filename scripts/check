@@ -30,6 +30,10 @@ npm ci --ignore-scripts --no-audit --no-fund
 step "Rich-text fixture matches the editor schema"
 node scripts/rich-text-fixture.mjs --check
 
+# resources/js/components/fields/schema.ts is generated from the Rust field types with ts-rs.
+step "Field schema types match the Rust fields"
+cargo test --locked --lib content::schema
+
 step "Frontend format, lint and types (vp check, warnings denied)"
 npm run --silent check
 

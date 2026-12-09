@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::text::trim;
-use crate::content::{ContentType, Field, FieldError};
+use crate::content::{ContentType, Field, FieldConfig, FieldError};
 
 const MAX_LENGTH: usize = 255;
 const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens, like my-first-article.";
@@ -23,6 +23,9 @@ pub struct Slug<M, V> {
     unique: bool,
     locked_when: Option<fn(&M) -> bool>,
     locked_message: &'static str,
+    prefix: &'static str,
+    hint: &'static str,
+    locked_hint: &'static str,
 }
 
 impl<M, V: SlugColumn> Slug<M, V> {
@@ -34,6 +37,9 @@ impl<M, V: SlugColumn> Slug<M, V> {
             unique: false,
             locked_when: None,
             locked_message: "This can't change any more.",
+            prefix: "/",
+            hint: "Lowercase letters, numbers and hyphens.",
+            locked_hint: "Locked: this can't change any more.",
         }
     }
 
@@ -56,10 +62,54 @@ impl<M, V: SlugColumn> Slug<M, V> {
         self.locked_message = message;
         self
     }
+
+    /// The start of the entry's address, which the widget shows before the slug, such as `/articles/`.
+    #[must_use]
+    pub fn prefix(mut self, prefix: &'static str) -> Self {
+        self.prefix = prefix;
+        self
+    }
+
+    /// The help the widget shows under an unlocked slug.
+    #[must_use]
+    pub fn hint(mut self, hint: &'static str) -> Self {
+        self.hint = hint;
+        self
+    }
+
+    /// The help the widget shows in place of [`hint`](Self::hint) once the slug is locked.
+    #[must_use]
+    pub fn locked_hint(mut self, hint: &'static str) -> Self {
+        self.locked_hint = hint;
+        self
+    }
+
+    fn is_locked(&self, entry: Option<&M>) -> bool {
+        entry
+            .zip(self.locked_when)
+            .is_some_and(|(entry, is_locked)| is_locked(entry))
+    }
+}
+
+/// The `slug` widget's settings. `locked` disables the input.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SlugConfig {
+    pub max_length: usize,
+    pub prefix: &'static str,
+    pub locked: bool,
+    pub hint: &'static str,
+    pub locked_hint: &'static str,
+}
+
+impl FieldConfig for SlugConfig {
+    const KIND: &'static str = "slug";
 }
 
 impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
     type Value = V;
+    type Config = SlugConfig;
 
     fn column(&self) -> Column<M, V> {
         self.column
@@ -79,6 +129,16 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
 
     fn initial(&self) -> Value {
         Value::from("")
+    }
+
+    fn config(&self, entry: Option<&M>) -> SlugConfig {
+        SlugConfig {
+            max_length: MAX_LENGTH,
+            prefix: self.prefix,
+            locked: self.is_locked(entry),
+            hint: self.hint,
+            locked_hint: self.locked_hint,
+        }
     }
 
     fn normalize(&self, value: &mut Value) {
@@ -109,14 +169,12 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
     }
 
     fn check(&self, value: &V, entry: Option<&M>) -> Result<(), FieldError> {
-        let Some((entry, is_locked)) = entry.zip(self.locked_when) else {
-            return Ok(());
-        };
-
-        if is_locked(entry) && self.column.get(entry).as_str() != value.as_str() {
-            return Err(FieldError::new(self.locked_message));
+        match entry {
+            Some(entry) if self.is_locked(Some(entry)) && self.column.get(entry).as_str() != value.as_str() => {
+                Err(FieldError::new(self.locked_message))
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -258,6 +316,34 @@ mod tests {
             Ok(())
         );
         assert_eq!(Field::<Article>::check(&slug(), &"changed".to_owned(), None), Ok(()));
+    }
+
+    #[test]
+    fn the_widget_is_locked_only_for_a_locked_entry() {
+        let locked = |entry: Option<&Article>| Field::<Article>::config(&slug(), entry).locked;
+
+        assert!(locked(Some(&article(Some(Timestamp::UNIX_EPOCH)))));
+        assert!(!locked(Some(&article(None))));
+        assert!(!locked(None));
+    }
+
+    #[test]
+    fn the_widget_gets_the_public_path_and_hints() {
+        let config = Field::<Article>::config(
+            &slug().prefix("/articles/").hint("Pick one.").locked_hint("Fixed."),
+            None,
+        );
+
+        assert_eq!(
+            config,
+            SlugConfig {
+                max_length: 255,
+                prefix: "/articles/",
+                locked: false,
+                hint: "Pick one.",
+                locked_hint: "Fixed.",
+            }
+        );
     }
 
     #[test]

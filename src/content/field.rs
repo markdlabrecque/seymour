@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::ContentType;
+use super::schema::{FieldConfig, FieldSchema};
 
 /// One editable column of a content type: its rules, how its input is cleaned and decoded, and
 /// the checks that need the decoded value.
@@ -19,6 +20,9 @@ use super::ContentType;
 pub trait Field<M: ContentType>: Send + Sync + 'static {
     /// The model column's Rust type, such as `String`, `Option<String>` or `RichText`.
     type Value: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static;
+
+    /// The settings the field's admin widget reads. Its [`FieldConfig::KIND`] picks the widget.
+    type Config: FieldConfig;
 
     fn column(&self) -> Column<M, Self::Value>;
 
@@ -40,6 +44,19 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
     /// The value a new entry starts with, and the value a field that isn't required takes when
     /// the input leaves it out.
     fn initial(&self) -> Value;
+
+    /// The widget's settings for a new entry, or for `entry` on the edit form. Everything here
+    /// reaches the browser, so never put secrets or other rows in it.
+    fn config(&self, entry: Option<&M>) -> Self::Config;
+
+    /// The value the admin form edits, which is the column's own JSON unless a field says otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the value can't be serialized.
+    fn admin_value(&self, value: &Self::Value) -> serde_json::Result<Value> {
+        serde_json::to_value(value)
+    }
 
     /// Cleans the submitted value before the rules run, such as trimming or lowercasing.
     fn normalize(&self, _value: &mut Value) {}
@@ -99,6 +116,7 @@ impl FieldError {
 /// already bound to its column, ready to write.
 pub trait AnyField<M: ContentType>: Send + Sync {
     fn name(&self) -> &'static str;
+    fn kind(&self) -> &'static str;
     fn label(&self) -> &'static str;
     fn is_required(&self) -> bool;
     fn is_nullable(&self) -> bool;
@@ -106,6 +124,20 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     fn initial(&self) -> Value;
     fn normalize(&self, value: &mut Value);
     fn rules(&self, entry: Option<&M>) -> Vec<Rule>;
+
+    /// What the admin form needs to render the field. `entry` is `Some` on the edit form.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the field's settings can't be serialized.
+    fn schema(&self, entry: Option<&M>) -> serde_json::Result<FieldSchema<Value>>;
+
+    /// The field's value in `entry`, as the admin form edits it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the value can't be serialized.
+    fn admin_value(&self, entry: &M) -> serde_json::Result<Value>;
 
     /// Decodes and checks the value, returning it bound to the field's column.
     ///
@@ -118,6 +150,10 @@ pub trait AnyField<M: ContentType>: Send + Sync {
 impl<M: ContentType, F: Field<M>> AnyField<M> for F {
     fn name(&self) -> &'static str {
         self.column().name()
+    }
+
+    fn kind(&self) -> &'static str {
+        F::Config::KIND
     }
 
     fn label(&self) -> &'static str {
@@ -146,6 +182,21 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for F {
 
     fn rules(&self, entry: Option<&M>) -> Vec<Rule> {
         Field::rules(self, entry)
+    }
+
+    fn schema(&self, entry: Option<&M>) -> serde_json::Result<FieldSchema<Value>> {
+        Ok(FieldSchema {
+            name: AnyField::name(self),
+            kind: AnyField::kind(self),
+            label: Field::label(self),
+            required: Field::is_required(self),
+            initial: Field::initial(self),
+            config: serde_json::to_value(self.config(entry))?,
+        })
+    }
+
+    fn admin_value(&self, entry: &M) -> serde_json::Result<Value> {
+        Field::admin_value(self, self.column().get(entry))
     }
 
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Box<dyn Assignment<M>>, FieldError> {

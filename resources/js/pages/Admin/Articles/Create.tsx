@@ -1,20 +1,26 @@
-import { useForm } from '@inertiajs/react';
-
-import ArticleForm, { type ArticleFields } from '@/components/admin/ArticleForm';
+import EntryForm, { useEntryForm } from '@/components/admin/EntryForm';
+import type { FieldSchema } from '@/components/fields/schema';
 import AdminLayout from '@/layouts/AdminLayout';
 
-export default function Create() {
-    const form = useForm<ArticleFields>({
-        title: '',
-        slug: '',
-        body: { type: 'doc', content: [{ type: 'paragraph' }] },
-    });
+interface Props {
+    schemaVersion: number;
+    fields: FieldSchema[];
+}
+
+export default function Create({ schemaVersion, fields }: Props) {
+    const form = useEntryForm(fields);
 
     return (
         <AdminLayout>
             <h1 className="text-2xl font-semibold tracking-tight">New article</h1>
             <div className="mt-6">
-                <ArticleForm form={form} action={{ method: 'post', url: '/admin/articles' }} submitLabel="Save draft" />
+                <EntryForm
+                    form={form}
+                    schemaVersion={schemaVersion}
+                    fields={fields}
+                    action={{ method: 'post', url: '/admin/articles' }}
+                    submitLabel="Save draft"
+                />
             </div>
         </AdminLayout>
     );

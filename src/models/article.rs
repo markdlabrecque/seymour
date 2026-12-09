@@ -38,7 +38,10 @@ impl ContentType for Article {
                 Slug::new(Self::slug, "Slug")
                     .unique()
                     .locked_when(Self::is_slug_locked)
-                    .locked_message("This article has been published, so its slug can't change."),
+                    .prefix("/articles/")
+                    .locked_message("This article has been published, so its slug can't change.")
+                    .hint("Lowercase letters, numbers and hyphens. It locks when the article is first published.")
+                    .locked_hint("Locked: this article has been published, so its address may already be shared."),
             )
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
     }
