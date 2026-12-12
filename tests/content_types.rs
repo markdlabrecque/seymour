@@ -2,7 +2,7 @@ use app::content::fields::{Slug, Text};
 use app::content::{ContentType, Fields};
 use app::models::Article;
 use app::support::RichText;
-use laravel::db;
+use laravel::db::{self, Builder};
 use laravel::model::model;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -35,6 +35,9 @@ pub struct Drifted {
 }
 
 impl ContentType for Drifted {
+    const LABEL: &'static str = "Drifted";
+    const PLURAL: &'static str = "Drifted";
+    const ADMIN_PATH: &'static str = "drifted";
     const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "slug", "published_at", "created_at", "updated_at", "gone"];
 
     fn fields() -> Fields<Self> {
@@ -42,6 +45,18 @@ impl ContentType for Drifted {
             .add(Text::optional(Self::title, "Title"))
             .add(Slug::new(Self::slug, "Slug").unique())
             .add(Slug::new(Self::status, "Status").unique())
+    }
+
+    fn admin_index() -> Builder<Self> {
+        Self::query()
+    }
+
+    fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or_default()
+    }
+
+    fn updated_at(&self) -> Timestamp {
+        self.updated_at
     }
 }
 

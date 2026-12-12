@@ -3,6 +3,7 @@ use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
 use crate::http::handlers::{admin, articles, sessions, welcome};
+use crate::models::Article;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -26,17 +27,7 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.redirect("/", "/admin/articles");
 
-            route
-                .get("/articles", admin::articles::index)
-                .with_head(Head::new().title("Articles"));
-            route
-                .get("/articles/create", admin::articles::create)
-                .with_head(Head::new().title("New article"));
-            route.post("/articles", admin::articles::store);
-            route
-                .get("/articles/{article}/edit", admin::articles::edit)
-                .with_head(Head::new().title("Edit article"));
-            route.put("/articles/{article}", admin::articles::update);
+            admin::entries::routes::<Article, _, _>(route, admin::home);
             route.post("/articles/{article}/publication", admin::article_publication::store);
             route.delete("/articles/{article}/publication", admin::article_publication::destroy);
         });

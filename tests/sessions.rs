@@ -89,9 +89,10 @@ async fn editors_see_the_admin_with_their_name_shared(app: Application) -> larav
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Index")
+        .component("Admin/Entries/Index")
         .equals("auth.user.email", "editor@example.com")
-        .missing("auth.user.password");
+        .missing("auth.user.password")
+        .equals("adminNav", json!([{ "label": "Articles", "href": "/admin/articles" }]));
     Ok(())
 }
 

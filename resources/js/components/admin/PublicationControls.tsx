@@ -1,12 +1,13 @@
 import { Link, router } from '@inertiajs/react';
 import { useId } from 'react';
 
-import type { ArticleStatus } from '@/components/admin/StatusBadge';
+import type { PublicationStatus } from '@/components/fields/schema';
 
 interface Props {
-    id: number;
-    slug: string;
-    status: ArticleStatus;
+    /** Where publish and unpublish requests go, such as `/admin/articles/7/publication`. */
+    url: string;
+    publicUrl: string | null;
+    status: PublicationStatus;
     unsaved: boolean;
     saving: boolean;
 }
@@ -17,16 +18,17 @@ const button =
 // preserveState keeps the form mounted, so unsaved edits survive the visit...
 const visit = { preserveScroll: true, preserveState: true };
 
-export default function PublicationControls({ id, slug, status, unsaved, saving }: Props) {
+export default function PublicationControls({ url, publicUrl, status, unsaved, saving }: Props) {
     const reasonId = useId();
-    const url = `/admin/articles/${id}/publication`;
 
     if (status === 'published') {
         return (
             <div className="flex flex-wrap items-center gap-3">
-                <Link href={`/articles/${slug}`} className="text-sm text-zinc-700 underline underline-offset-4">
-                    View public page
-                </Link>
+                {publicUrl && (
+                    <Link href={publicUrl} className="text-sm text-zinc-700 underline underline-offset-4">
+                        View public page
+                    </Link>
+                )}
                 <button
                     type="button"
                     disabled={saving}

@@ -9,24 +9,52 @@ mod fields_list;
 mod pipeline;
 mod schema;
 
+use laravel::db::Builder;
 use laravel::model::Model;
 use laravel::routing::RouteModel;
+use laravel::time::Timestamp;
+use laravel::url::RouteParam;
 use serde::Serialize;
 
 pub use self::field::{AnyField, Assignment, Field, FieldError};
 pub use self::fields_list::Fields;
 pub use self::pipeline::Decoded;
-pub use self::schema::{EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
+pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, Publication, SCHEMA_VERSION};
 
 /// A model that editors manage through its [`fields`](Self::fields).
 ///
 /// Only the fields' columns can be written from a request. Every other column is a system
 /// column that the application sets itself.
-pub trait ContentType: Model + RouteModel + Serialize {
+pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
+    /// The singular name editors see, such as `"Article"`.
+    const LABEL: &'static str;
+    const PLURAL: &'static str;
+    /// The admin URL segment, such as `"articles"` for `/admin/articles`. Each type's is distinct.
+    const ADMIN_PATH: &'static str;
+    const CREATED_MESSAGE: &'static str = "Saved.";
+    const UPDATED_MESSAGE: &'static str = "Changes saved.";
+
     /// The columns that no field writes, such as the key, the publication state and the
     /// timestamps. `every_content_type_matches_its_table` checks that each model column is either
     /// a field's or listed here.
     const SYSTEM_COLUMNS: &'static [&'static str];
 
     fn fields() -> Fields<Self>;
+
+    /// Every entry, in the order the admin index lists them.
+    fn admin_index() -> Builder<Self>;
+
+    fn title(&self) -> &str;
+
+    fn updated_at(&self) -> Timestamp;
+
+    /// Where visitors see the entry, such as `/articles/hello`. Admin links use it.
+    fn public_url(&self) -> Option<String> {
+        None
+    }
+
+    /// The entry's publication state, for types that publish.
+    fn publication(&self) -> Option<Publication> {
+        None
+    }
 }

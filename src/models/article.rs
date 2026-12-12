@@ -1,10 +1,11 @@
 use laravel::Enum;
+use laravel::db::Builder;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::content::fields::{RichTextField, Slug, Text};
-use crate::content::{ContentType, Fields};
+use crate::content::{ContentType, Fields, Publication};
 use crate::support::RichText;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -29,6 +30,10 @@ pub struct Article {
 }
 
 impl ContentType for Article {
+    const LABEL: &'static str = "Article";
+    const PLURAL: &'static str = "Articles";
+    const ADMIN_PATH: &'static str = "articles";
+    const CREATED_MESSAGE: &'static str = "Draft saved.";
     const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
 
     fn fields() -> Fields<Self> {
@@ -44,6 +49,31 @@ impl ContentType for Article {
                     .locked_hint("Locked: this article has been published, so its address may already be shared."),
             )
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
+    }
+
+    fn admin_index() -> Builder<Self> {
+        Self::query()
+            .order_by(Self::updated_at.desc())
+            .order_by(Self::id.desc())
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn updated_at(&self) -> Timestamp {
+        self.updated_at
+    }
+
+    fn public_url(&self) -> Option<String> {
+        Some(format!("/articles/{}", self.slug))
+    }
+
+    fn publication(&self) -> Option<Publication> {
+        Some(Publication {
+            status: self.status,
+            published_at: self.published_at,
+        })
     }
 }
 

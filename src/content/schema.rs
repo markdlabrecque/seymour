@@ -2,9 +2,11 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use laravel::model::Model;
+use laravel::time::Timestamp;
 
 use super::ContentType;
 use super::fields_list::Fields;
+use crate::models::Status;
 
 /// The version of the props that admin forms read: `schemaVersion`, `fields` and `entry`.
 ///
@@ -39,14 +41,51 @@ pub struct FieldSchema<C> {
     pub config: C,
 }
 
+/// What the admin pages call a content type, and where its admin lives.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "ContentType"))]
+#[serde(rename_all = "camelCase")]
+pub struct ContentTypeProps {
+    pub label: &'static str,
+    pub plural: &'static str,
+    // Such as `/admin/articles`.
+    pub admin_path: String,
+}
+
+impl ContentTypeProps {
+    #[must_use]
+    pub fn of<M: ContentType>() -> Self {
+        Self {
+            label: M::LABEL,
+            plural: M::PLURAL,
+            admin_path: format!("/admin/{}", M::ADMIN_PATH),
+        }
+    }
+}
+
 /// A stored entry as the admin form edits it: its key and each field's value, by name.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Entry", concrete(K = u64)))]
+#[serde(rename_all = "camelCase")]
 pub struct EntryProps<K> {
     #[cfg_attr(test, ts(type = "number"))]
     pub id: K,
     #[cfg_attr(test, ts(type = "Record<string, unknown>"))]
     pub values: Map<String, Value>,
+    pub public_url: Option<String>,
+    pub publication: Option<Publication>,
+}
+
+/// Whether an entry is live, for content types that publish.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Publication {
+    #[cfg_attr(test, ts(type = "PublicationStatus"))]
+    pub status: Status,
+    // When the entry was first published. Unpublishing keeps it.
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub published_at: Option<Timestamp>,
 }
 
 impl<M: ContentType> Fields<M> {
@@ -73,6 +112,8 @@ impl<M: ContentType> Fields<M> {
         Ok(EntryProps {
             id: M::META.key.get(entry),
             values,
+            public_url: entry.public_url(),
+            publication: entry.publication(),
         })
     }
 }
@@ -124,7 +165,10 @@ mod tests {
         blocks.extend(kinds.iter().map(|(_, _, decl)| format!("export {decl}")));
         blocks.push(format!("export {}", FieldSchema::<()>::decl(&config)));
         blocks.push(format!("export type FieldSchema =\n{};", members.join("\n")));
+        blocks.push("export type PublicationStatus = 'draft' | 'published';".to_owned());
+        blocks.push(format!("export {}", Publication::decl(&config)));
         blocks.push(format!("export {}", EntryProps::<u64>::decl(&config)));
+        blocks.push(format!("export {}", ContentTypeProps::decl(&config)));
         blocks.join("\n\n") + "\n"
     }
 

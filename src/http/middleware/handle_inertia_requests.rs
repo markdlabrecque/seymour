@@ -2,21 +2,22 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::http::handlers::admin;
 use crate::models::User;
 
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let user = request
-            .user::<User>()
-            .await?
-            .map(|user| json!({ "name": user.name, "email": user.email }));
+        let user = request.user::<User>().await?;
+        let admin_nav = user.as_ref().map(|_| admin::nav());
+        let user = user.map(|user| json!({ "name": user.name, "email": user.email }));
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             auth => json!({ "user": user }),
+            adminNav => admin_nav,
         })
     }
 
