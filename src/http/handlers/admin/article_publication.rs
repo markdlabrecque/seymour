@@ -1,7 +1,7 @@
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::http::handlers::admin::articles;
+use crate::http::handlers::admin::entries;
 use crate::models::{Article, Status};
 
 pub async fn store(mut article: Article) -> laravel::Result<Redirect> {
@@ -18,11 +18,14 @@ pub async fn store(mut article: Article) -> laravel::Result<Redirect> {
         .await?;
     }
 
-    Ok(redirect!(articles::edit, &article).with("status", "Article published."))
+    Ok(redirect!(entries::edit::<Article>, &article).with("status", "Article published."))
 }
 
 pub async fn destroy(mut article: Article) -> laravel::Result<Redirect> {
     update!(article { status: Status::Draft }).await?;
 
-    Ok(redirect!(articles::edit, &article).with("status", "Article unpublished. Its address stays reserved."))
+    Ok(
+        redirect!(entries::edit::<Article>, &article)
+            .with("status", "Article unpublished. Its address stays reserved."),
+    )
 }

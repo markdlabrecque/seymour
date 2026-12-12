@@ -34,8 +34,8 @@ async fn the_index_lists_drafts_and_published_articles(app: Application) -> lara
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Index")
-        .has_count("articles", 2);
+        .component("Admin/Entries/Index")
+        .has_count("entries", 2);
     Ok(())
 }
 
@@ -47,7 +47,7 @@ async fn editors_can_save_a_draft(app: Application) -> laravel::Result<()> {
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Create");
+        .component("Admin/Entries/Create");
 
     let response = app
         .post("/admin/articles")
@@ -151,8 +151,8 @@ async fn editors_can_update_a_draft_keeping_its_own_slug(app: Application) -> la
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Edit")
-        .equals("article.slug", "mine");
+        .component("Admin/Entries/Edit")
+        .equals("entry.values.slug", "mine");
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
@@ -192,7 +192,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Create")
+        .component("Admin/Entries/Create")
         .equals("schemaVersion", 1)
         .has_count("fields", 3)
         .equals("fields.0.name", "title")
@@ -214,7 +214,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("Admin/Articles/Edit")
+        .component("Admin/Entries/Edit")
         .equals("fields.1.name", "slug")
         .equals("fields.1.config.locked", true)
         .equals("entry.id", published.id)

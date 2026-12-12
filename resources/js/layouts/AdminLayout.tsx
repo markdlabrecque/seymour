@@ -2,7 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-    const { auth, status } = usePage().props;
+    const { auth, status, adminNav } = usePage().props;
 
     return (
         <div className="min-h-screen bg-zinc-50 text-zinc-900">
@@ -12,12 +12,18 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
                 >
                     <div className="flex items-center gap-5">
-                        <Link href="/admin/articles" className="font-semibold tracking-tight">
+                        <Link href="/admin" className="font-semibold tracking-tight">
                             Seymour admin
                         </Link>
-                        <Link href="/admin/articles" className="text-sm text-zinc-600 hover:text-zinc-900">
-                            Articles
-                        </Link>
+                        {adminNav?.map((link) => (
+                            <Link
+                                key={link.href}
+                                href={link.href}
+                                className="text-sm text-zinc-600 hover:text-zinc-900"
+                            >
+                                {link.label}
+                            </Link>
+                        ))}
                         <Link href="/articles" className="text-sm text-zinc-600 hover:text-zinc-900">
                             View site
                         </Link>
