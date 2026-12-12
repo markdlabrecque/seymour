@@ -13,3 +13,6 @@
 /public/build
 /public/hot
 /bootstrap/ssr
+
+# inflow run data
+.claude/inflow-runs/
