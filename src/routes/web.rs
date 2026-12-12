@@ -28,8 +28,7 @@ pub fn routes(route: &mut Router) {
             route.redirect("/", "/admin/articles");
 
             admin::entries::routes::<Article, _, _>(route, admin::home);
-            route.post("/articles/{article}/publication", admin::article_publication::store);
-            route.delete("/articles/{article}/publication", admin::article_publication::destroy);
+            admin::entry_publication::routes::<Article>(route);
         });
 
     route.fallback(async || laravel::abort(404));

@@ -241,7 +241,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::models::{Article, Status};
+    use crate::content::Status;
+    use crate::models::Article;
     use crate::support::RichText;
 
     // `#[model]` has no in-memory constructor, so the literal fills its hidden connection too...

@@ -3,7 +3,8 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{Article, Status};
+use crate::content::Status;
+use crate::models::Article;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
