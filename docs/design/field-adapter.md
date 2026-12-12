@@ -563,6 +563,14 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 8 | `Reference<T>` | The field, the combobox widget, the lazy options prop or search route, and batch loading for public pages | Feature tests for `exists` validation and the options endpoint; a query-count check on the public page |
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
 
+### What Phase 3 built differently
+
+- **The admin home.** `entries::routes::<M>(route, index)` takes the index handler. Article passes `admin::home`, the concrete `#[laravel::auth::page(home)]` wrapper from Section 2 point 1; other types pass `entries::index::<M>`. The same wrapper is the default target of `Redirect::intended` after sign-in.
+- **Part of Phase 4 came forward.** The generic Edit page can't name Article, so Phase 3 added `ContentType::publication()` (default `None`, Article overrides it), the `Publication` props type, `ContentType::public_url()`, and `PublicationControls` and `StatusBadge` taking their URL and status from props (`ArticleStatus` became the generated `PublicationStatus`). Phase 4 still adds `Publishable`, moves `Status` and replaces `article_publication` with the generic sub-resource.
+- **`ContentType` grew** `LABEL`, `PLURAL`, `ADMIN_PATH`, `CREATED_MESSAGE` and `UPDATED_MESSAGE` as in 4.3, plus `admin_index()` (the index query and its order, in place of `query()` or `admin_order`), `title()` and `updated_at()` for the index rows. `PUBLIC_PATH` wasn't needed: `public_url()` and the slug's `prefix` cover it.
+- **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
+- **One more test edit** than Section 7 lists: `tests/sessions.rs` asserted the `Admin/Articles/Index` component.
+
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
