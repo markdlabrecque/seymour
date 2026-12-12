@@ -47,7 +47,7 @@ impl ContentType for Drifted {
             .add(Slug::new(Self::status, "Status").unique())
     }
 
-    fn admin_index() -> Builder<Self> {
+    fn query() -> Builder<Self> {
         Self::query()
     }
 

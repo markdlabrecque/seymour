@@ -7,6 +7,7 @@ mod field;
 pub mod fields;
 mod fields_list;
 mod pipeline;
+mod publication;
 mod schema;
 
 use laravel::db::Builder;
@@ -19,7 +20,8 @@ use serde::Serialize;
 pub use self::field::{AnyField, Assignment, Field, FieldError};
 pub use self::fields_list::Fields;
 pub use self::pipeline::Decoded;
-pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, Publication, SCHEMA_VERSION};
+pub use self::publication::{Publication, Publishable, Status};
+pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
 
 /// A model that editors manage through its [`fields`](Self::fields).
 ///
@@ -41,8 +43,13 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
 
     fn fields() -> Fields<Self>;
 
+    /// The base query that generic code builds on.
+    fn query() -> Builder<Self>;
+
     /// Every entry, in the order the admin index lists them.
-    fn admin_index() -> Builder<Self>;
+    fn admin_index() -> Builder<Self> {
+        Self::query()
+    }
 
     fn title(&self) -> &str;
 
