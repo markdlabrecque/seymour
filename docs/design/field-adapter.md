@@ -578,6 +578,13 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **Flash messages come from `LABEL`** ("Article published.", "Article unpublished. Its address stays reserved."). The slug hints are still written out in Article's `Slug` builder, not derived from `LABEL`.
 - **The public article pages still filter on `Article::status` directly.** `Publishable::published()` has only its own test until Page's public page (Phase 6) uses it.
 
+### What Phase 5 built differently
+
+- **Page needed no core changes.** None of the files Section 5 lists changed. The additions are the `Boolean` field and widget, `Slug::reserved`, and Page's own model, migration and routes.
+- **The route walk skips names that can't be slugs.** The framework registers `/_workflow/resume`, so `reserved_slugs_cover_every_top_level_route` checks only slug-shaped first segments. Its third check, that every `RESERVED` entry is slug-shaped, is a test of its own.
+- **`show_in_nav` is a `#[default]` column**, so factories and `create!` can leave it out. `Boolean` has no `.initial(..)`: it starts as `false`.
+- **One existing test changed.** `tests/sessions.rs` lists the whole admin nav, which now includes Pages.
+
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:

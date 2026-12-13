@@ -12,6 +12,7 @@ use crate::content::{ContentType, Field, FieldConfig, FieldError};
 
 const MAX_LENGTH: usize = 255;
 const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens, like my-first-article.";
+const RESERVED_MESSAGE: &str = "This address is used by the site. Choose another.";
 
 /// The part of an entry's address that names it, such as `my-first-article`.
 ///
@@ -21,6 +22,7 @@ pub struct Slug<M, V> {
     column: Column<M, V>,
     label: &'static str,
     unique: bool,
+    reserved: &'static [&'static str],
     locked_when: Option<fn(&M) -> bool>,
     locked_message: &'static str,
     prefix: &'static str,
@@ -35,6 +37,7 @@ impl<M, V: SlugColumn> Slug<M, V> {
             column,
             label,
             unique: false,
+            reserved: &[],
             locked_when: None,
             locked_message: "This can't change any more.",
             prefix: "/",
@@ -47,6 +50,14 @@ impl<M, V: SlugColumn> Slug<M, V> {
     #[must_use]
     pub fn unique(mut self) -> Self {
         self.unique = true;
+        self
+    }
+
+    /// Rejects the names in `reserved`, for entries whose address the site's own routes and files
+    /// would otherwise take.
+    #[must_use]
+    pub fn reserved(mut self, reserved: &'static [&'static str]) -> Self {
+        self.reserved = reserved;
         self
     }
 
@@ -154,6 +165,9 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
             Rule::max_length(MAX_LENGTH),
             Rule::custom(SlugShape).message(SHAPE_MESSAGE),
         ];
+        if !self.reserved.is_empty() {
+            rules.push(Rule::not_one_of(self.reserved.iter().copied()).message(RESERVED_MESSAGE));
+        }
         if self.unique {
             let unique = Rule::unique(self.column).ignore_column(M::META.key.name());
             rules.push(match entry.and_then(key_of) {

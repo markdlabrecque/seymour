@@ -114,8 +114,9 @@ mod tests {
     use ts_rs::{Config, TS};
 
     use super::*;
-    use crate::content::fields::{RichTextConfig, SlugConfig, TextConfig};
-    use crate::models::Article;
+    use crate::content::AnyField;
+    use crate::content::fields::{BooleanConfig, RichTextConfig, SlugConfig, TextConfig};
+    use crate::models::{Article, Page};
 
     const GENERATED: &str = "resources/js/components/fields/schema.ts";
     const UPDATE: &str = "UPDATE_FIELD_SCHEMA";
@@ -132,6 +133,7 @@ mod tests {
             kind::<TextConfig>(config),
             kind::<SlugConfig>(config),
             kind::<RichTextConfig>(config),
+            kind::<BooleanConfig>(config),
         ]
     }
 
@@ -180,11 +182,17 @@ mod tests {
     fn every_kind_a_content_type_uses_is_generated() {
         let generated: Vec<_> = kinds(&Config::new()).into_iter().map(|(kind, ..)| kind).collect();
 
-        for field in Article::fields().iter() {
+        let article = Article::fields();
+        let page = Page::fields();
+        let used = article
+            .iter()
+            .map(AnyField::kind)
+            .chain(page.iter().map(AnyField::kind));
+
+        for kind in used {
             assert!(
-                generated.contains(&field.kind()),
-                "`{}` is missing from `kinds()` in src/content/schema.rs",
-                field.kind()
+                generated.contains(&kind),
+                "`{kind}` is missing from `kinds()` in src/content/schema.rs"
             );
         }
     }
