@@ -2,11 +2,10 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use laravel::model::Model;
-use laravel::time::Timestamp;
 
 use super::ContentType;
 use super::fields_list::Fields;
-use crate::models::Status;
+use super::publication::Publication;
 
 /// The version of the props that admin forms read: `schemaVersion`, `fields` and `entry`.
 ///
@@ -74,18 +73,6 @@ pub struct EntryProps<K> {
     pub values: Map<String, Value>,
     pub public_url: Option<String>,
     pub publication: Option<Publication>,
-}
-
-/// Whether an entry is live, for content types that publish.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct Publication {
-    #[cfg_attr(test, ts(type = "PublicationStatus"))]
-    pub status: Status,
-    // When the entry was first published. Unpublishing keeps it.
-    #[cfg_attr(test, ts(type = "string | null"))]
-    pub published_at: Option<Timestamp>,
 }
 
 impl<M: ContentType> Fields<M> {

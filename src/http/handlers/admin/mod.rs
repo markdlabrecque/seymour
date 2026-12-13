@@ -4,8 +4,8 @@ use serde::Serialize;
 use crate::content::{ContentType, ContentTypeProps};
 use crate::models::Article;
 
-pub mod article_publication;
 pub mod entries;
+pub mod entry_publication;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]
