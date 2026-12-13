@@ -1,0 +1,102 @@
+use laravel::db::Builder;
+use laravel::model::Column;
+use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::time::Timestamp;
+
+use crate::content::fields::{Boolean, RichTextField, Slug, Text};
+use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::routes::web::RESERVED;
+use crate::support::RichText;
+
+#[model]
+pub struct Page {
+    pub id: u64,
+    pub title: String,
+    pub slug: String,
+    pub body: RichText,
+    #[default]
+    pub show_in_nav: bool,
+    #[default]
+    pub status: Status,
+    /// When the page was first published. Unpublishing keeps it, so the slug stays locked.
+    pub published_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl ContentType for Page {
+    const LABEL: &'static str = "Page";
+    const PLURAL: &'static str = "Pages";
+    const ADMIN_PATH: &'static str = "pages";
+    const CREATED_MESSAGE: &'static str = "Draft saved.";
+    const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
+
+    fn fields() -> Fields<Self> {
+        Fields::new()
+            .add(Text::new(Self::title, "Title").max_length(255))
+            .add(
+                Slug::new(Self::slug, "Slug")
+                    .unique()
+                    .reserved(RESERVED)
+                    .locked_when(Self::was_published)
+                    .locked_message("This page has been published, so its slug can't change.")
+                    .hint("Lowercase letters, numbers and hyphens. It locks when the page is first published.")
+                    .locked_hint("Locked: this page has been published, so its address may already be shared."),
+            )
+            .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
+            .add(Boolean::new(Self::show_in_nav, "Show in navigation"))
+    }
+
+    fn query() -> Builder<Self> {
+        Self::query()
+    }
+
+    fn admin_index() -> Builder<Self> {
+        Self::query()
+            .order_by(Self::updated_at.desc())
+            .order_by(Self::id.desc())
+    }
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn updated_at(&self) -> Timestamp {
+        self.updated_at
+    }
+
+    fn publication(&self) -> Option<Publication> {
+        Some(Publication {
+            status: *Self::status_column().get(self),
+            published_at: *Self::published_at_column().get(self),
+        })
+    }
+}
+
+impl Publishable for Page {
+    fn status_column() -> Column<Self, Status> {
+        Self::status
+    }
+
+    fn published_at_column() -> Column<Self, Option<Timestamp>> {
+        Self::published_at
+    }
+}
+
+#[factory(Page)]
+pub struct PageFactory;
+
+impl PageFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Page> {
+        create!(Page {
+            title: fake.sentence(),
+            slug: fake.unique().slug(),
+            body: RichText::paragraph(fake.paragraph()),
+        })
+    }
+
+    #[must_use]
+    pub fn published(self) -> Self {
+        self.state(|page, _| page.status(Status::Published).published_at(laravel::now()))
+    }
+}

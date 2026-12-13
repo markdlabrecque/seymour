@@ -1,6 +1,6 @@
 use app::content::fields::{Slug, Text};
 use app::content::{ContentType, Fields};
-use app::models::Article;
+use app::models::{Article, Page};
 use app::support::RichText;
 use laravel::db::{self, Builder};
 use laravel::model::model;
@@ -12,6 +12,7 @@ async fn every_content_type_matches_its_table(_app: Application) -> laravel::Res
     let mut problems = Vec::new();
 
     problems.extend(mismatches::<Article>().await?);
+    problems.extend(mismatches::<Page>().await?);
 
     assert!(
         problems.is_empty(),

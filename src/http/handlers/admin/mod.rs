@@ -1,15 +1,15 @@
-use laravel::inertia::Page;
+use laravel::inertia;
 use serde::Serialize;
 
 use crate::content::{ContentType, ContentTypeProps};
-use crate::models::Article;
+use crate::models::{Article, Page};
 
 pub mod entries;
 pub mod entry_publication;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]
-pub async fn home() -> laravel::Result<Page> {
+pub async fn home() -> laravel::Result<inertia::Page> {
     entries::index::<Article>().await
 }
 
@@ -23,7 +23,7 @@ pub struct NavLink {
 /// The admin navigation: one link per content type.
 #[must_use]
 pub fn nav() -> Vec<NavLink> {
-    vec![link::<Article>()]
+    vec![link::<Article>(), link::<Page>()]
 }
 
 fn link<M: ContentType>() -> NavLink {

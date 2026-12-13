@@ -3,7 +3,25 @@ use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
 use crate::http::handlers::{admin, articles, sessions, welcome};
-use crate::models::Article;
+use crate::models::{Article, Page};
+
+/// Top-level addresses the site uses itself, which a page served at `/{slug}` could never have.
+/// `reserved_slugs_cover_every_top_level_route` checks it against the routes and `public/`.
+pub const RESERVED: &[&str] = &[
+    "admin",
+    "api",
+    "articles",
+    "broadcasting",
+    // Vite's build directory and dev marker under `public/`, both gitignored.
+    "build",
+    "hot",
+    "login",
+    "logout",
+    // Kept free for a public-disk link.
+    "storage",
+    // `.health("/up")` in `src/app.rs`, which the route table doesn't list.
+    "up",
+];
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -29,6 +47,9 @@ pub fn routes(route: &mut Router) {
 
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
+
+            admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
+            admin::entry_publication::routes::<Page>(route);
         });
 
     route.fallback(async || laravel::abort(404));

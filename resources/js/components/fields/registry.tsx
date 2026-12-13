@@ -1,5 +1,6 @@
 import { createElement, type ComponentType } from 'react';
 
+import BooleanWidget from './BooleanWidget';
 import RichTextWidget from './RichTextWidget';
 import type { FieldSchema } from './schema';
 import SlugWidget from './SlugWidget';
@@ -12,6 +13,7 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     text: TextWidget,
     slug: SlugWidget,
     richText: RichTextWidget,
+    boolean: BooleanWidget,
 };
 
 type Rest = Omit<WidgetProps, 'schema'>;
