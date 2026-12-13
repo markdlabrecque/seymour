@@ -571,6 +571,13 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
 - **One more test edit** than Section 7 lists: `tests/sessions.rs` asserted the `Admin/Articles/Index` component.
 
+### What Phase 4 built differently
+
+- **`ContentType` gained a required `query()`**, the base query that `Publishable::published()` builds on. `admin_index()` now defaults to it, so the drift test's fixture type in `tests/content_types.rs` renames its `admin_index` to `query` (a one-line edit). Article overrides both.
+- **`Publication` moved too.** The props type now lives in `src/content/publication.rs` beside `Status` and `Publishable`. `crate::models::Status` stays as a re-export, so the Article tests didn't change.
+- **Flash messages come from `LABEL`** ("Article published.", "Article unpublished. Its address stays reserved."). The slug hints are still written out in Article's `Slug` builder, not derived from `LABEL`.
+- **The public article pages still filter on `Article::status` directly.** `Publishable::published()` has only its own test until Page's public page (Phase 6) uses it.
+
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
