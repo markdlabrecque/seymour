@@ -51,6 +51,12 @@ pub fn routes(route: &mut Router) {
 
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);
+
+            route
+                .get("/media", admin::media::index)
+                .with_head(Head::new().title("Media"));
+            route.post("/media", admin::media::store);
+            route.patch("/media/{media}", admin::media::update);
         });
 
     route.fallback(pages::show);

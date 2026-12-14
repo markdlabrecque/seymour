@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: phase P1 (the media table and model, section 11) is built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phases P1 (the media table and model) and P2 (the upload resource and the Media page) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
@@ -82,7 +82,16 @@ The `store` flow:
 
 The default 16 MB form limit covers M2 (b), so no `LimitUploads` is needed. M2 (c) would add one on this route only.
 
-The picker and the field widget post to this route with `fetch`, and read the JSON. Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
+The picker and the field widget post to this route with `fetch`, and read the JSON. As built (phase P2):
+
+- The image crate is `image`, with only its BMP, GIF, JPEG, PNG and WebP formats. Phase P3 uses the same crate.
+- Width and height are the displayed size: a photograph whose EXIF orientation turns it a quarter has them swapped. Phase P3 has to apply the same orientation when it resizes.
+- A decorative image keeps no alt text: the upload and `PATCH` store `null`.
+- `index` returns the whole library, newest first, without pages. It answers JSON to a request that asks for JSON, and the Media page to any other.
+- `PATCH` returns the updated media as JSON. A field it leaves out keeps its value.
+- Step 6 waits for phase P3.
+
+Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
 
 ## 6. Validation
 
