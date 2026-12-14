@@ -4,7 +4,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::content::Publishable;
-use crate::content::fields::published_targets;
+use crate::content::fields::{public_images, published_targets};
 use crate::models::Article;
 
 #[derive(Serialize)]
@@ -41,6 +41,10 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         .await?
         .pop()
         .flatten();
+    let image = public_images(std::slice::from_ref(&article), Article::image_id)
+        .await?
+        .pop()
+        .flatten();
 
     Ok(inertia::render(
         "Articles/Show",
@@ -48,6 +52,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
             bodyHtml => article.body.to_html(),
             updatedOn => article.updated_on,
             relatedArticle => related,
+            image,
             article => Summary {
                 title: article.title,
                 slug: article.slug,

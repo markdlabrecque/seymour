@@ -178,14 +178,24 @@ async fn transparent_edges_keep_their_colour(app: Application) -> laravel::Resul
 }
 
 #[laravel::test]
-async fn a_gif_gets_no_copies(app: Application) -> laravel::Result<()> {
+async fn an_animated_image_gets_no_copies(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("public")?;
-    let media = uploaded("tests/fixtures/sky-400x200.gif", "image/gif", 400, 200).await?;
+    for (fixture, mime, height) in [
+        ("tests/fixtures/sky-400x200.gif", "image/gif", 200),
+        ("tests/fixtures/sky-400x225-animated.png", "image/png", 225),
+        ("tests/fixtures/sky-400x225-animated.webp", "image/webp", 225),
+    ] {
+        let media = uploaded(fixture, mime, 400, height).await?;
 
-    let copies = copies(&app, &media).await?;
+        let copies = copies(&app, &media).await?;
 
-    assert!(copies.is_empty());
-    assert_eq!(stored_files().await?, ["media/original.gif"]);
+        assert!(copies.is_empty(), "{fixture}");
+    }
+
+    assert_eq!(
+        stored_files().await?,
+        ["media/original.gif", "media/original.png", "media/original.webp"]
+    );
     Ok(())
 }
 
