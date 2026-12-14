@@ -238,10 +238,13 @@ async fn editors_can_set_change_and_clear_the_updated_date(app: Application) -> 
     let user = User::factory().create().await?;
     let article = create!(Article::factory().published() { slug: "dated" }).await?;
 
+    // The widget clears with null; other clients may send "".
     for (submitted, shown) in [
-        ("2026-12-13", Some("2026-12-13")),
-        ("2026-12-20", Some("2026-12-20")),
-        ("", None),
+        (json!("2026-12-13"), json!("2026-12-13")),
+        (json!("2026-12-20"), json!("2026-12-20")),
+        (Value::Null, Value::Null),
+        (json!("2026-12-21"), json!("2026-12-21")),
+        (json!(""), Value::Null),
     ] {
         app.put(format!("/admin/articles/{}", article.id))
             .acting_as(&user)
@@ -252,7 +255,7 @@ async fn editors_can_set_change_and_clear_the_updated_date(app: Application) -> 
         app.get("/articles/dated")
             .await
             .assert_inertia()
-            .equals("updatedOn", json!(shown));
+            .equals("updatedOn", shown);
     }
     Ok(())
 }
