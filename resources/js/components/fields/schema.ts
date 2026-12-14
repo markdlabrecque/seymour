@@ -19,6 +19,12 @@ export type ReferenceConfig = { optionsUrl: string,
  */
 excludedId: number | null, };
 
+export type MediaConfig = { 
+/**
+ * Lists the library with `GET` and takes an upload with `POST`.
+ */
+libraryUrl: string, };
+
 export type FieldSchemaOf<C> = { name: string, label: string, required: boolean, initial: unknown, config: C, };
 
 export type FieldSchema =
@@ -27,7 +33,8 @@ export type FieldSchema =
     | (FieldSchemaOf<RichTextConfig> & { kind: 'richText' })
     | (FieldSchemaOf<BooleanConfig> & { kind: 'boolean' })
     | (FieldSchemaOf<DateConfig> & { kind: 'date' })
-    | (FieldSchemaOf<ReferenceConfig> & { kind: 'reference' });
+    | (FieldSchemaOf<ReferenceConfig> & { kind: 'reference' })
+    | (FieldSchemaOf<MediaConfig> & { kind: 'media' });
 
 export type PublicationStatus = 'draft' | 'published';
 

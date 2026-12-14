@@ -3,7 +3,7 @@ use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::{Timestamp, civil};
 
-use crate::content::fields::{Date, Reference, Referenceable, RichTextField, Slug, Text};
+use crate::content::fields::{Date, MediaField, Reference, Referenceable, RichTextField, Slug, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
 use crate::support::RichText;
 
@@ -14,6 +14,7 @@ pub struct Article {
     pub slug: String,
     pub body: RichText,
     pub related_article_id: Option<u64>,
+    pub image_id: Option<u64>,
     #[default]
     pub status: Status,
     /// When the article was first published. Unpublishing keeps it, so the slug stays locked.
@@ -51,6 +52,7 @@ impl ContentType for Article {
                 Self::related_article_id,
                 "Related article",
             ))
+            .add(MediaField::new(Self::image_id, "Image"))
     }
 
     fn query() -> Builder<Self> {

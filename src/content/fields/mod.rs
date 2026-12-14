@@ -1,5 +1,6 @@
 mod boolean;
 mod date;
+mod media;
 mod reference;
 mod rich_text;
 mod slug;
@@ -7,6 +8,7 @@ mod text;
 
 pub use self::boolean::{Boolean, BooleanConfig};
 pub use self::date::{Date, DateColumn, DateConfig, OptionalDate, RequiredDate};
+pub use self::media::{MediaConfig, MediaField};
 pub use self::reference::{Link, Reference, ReferenceConfig, Referenceable, published_targets};
 pub use self::rich_text::{RichTextColumn, RichTextConfig, RichTextField};
 pub use self::slug::{Slug, SlugColumn, SlugConfig, is_slug};
