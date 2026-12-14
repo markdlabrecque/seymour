@@ -5,6 +5,7 @@ use crate::content::{ContentType, ContentTypeProps};
 use crate::models::{Article, Page};
 
 pub mod entries;
+pub mod entry_options;
 pub mod entry_publication;
 
 /// Where editors land after signing in: the article list.

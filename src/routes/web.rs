@@ -47,6 +47,7 @@ pub fn routes(route: &mut Router) {
 
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
+            admin::entry_options::routes::<Article>(route);
 
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);

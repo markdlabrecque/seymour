@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::content::Publishable;
+use crate::content::fields::published_targets;
 use crate::models::Article;
 
 #[derive(Serialize)]
@@ -36,12 +37,17 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         .filter(Article::slug.eq(slug))
         .first_or_fail()
         .await?;
+    let related = published_targets::<_, Article>(std::slice::from_ref(&article), Article::related_article_id)
+        .await?
+        .pop()
+        .flatten();
 
     Ok(inertia::render(
         "Articles/Show",
         props! {
             bodyHtml => article.body.to_html(),
             updatedOn => article.updated_on,
+            relatedArticle => related,
             article => Summary {
                 title: article.title,
                 slug: article.slug,

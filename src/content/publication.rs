@@ -62,6 +62,7 @@ mod tests {
             title: "Hello".to_owned(),
             slug: "hello".to_owned(),
             body: RichText::paragraph("Hi"),
+            related_article_id: None,
             status,
             published_at,
             updated_on: None,

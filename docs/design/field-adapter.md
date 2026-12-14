@@ -599,6 +599,13 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 - **The article page changed.** Article's `updated_on` is its first optional date, so `articles::show` sends an `updatedOn` prop beside `bodyHtml` (4.7 expected no change to this handler). The index doesn't send it.
 - **An emptied date** reaches the server as `null` from the widget, or `""` from other clients. `Date::optional` stores both as no date.
 
+### What Phase 8 built differently
+
+- **The first reference is an article's related article.** The field is `Reference<M, T>` on `Option<u64>`; there is no required form yet. Its rule is `Rule::exists_in` on the target's key, and `check` rejects the entry itself.
+- **Targets implement `Referenceable`**, a `ContentType` that names the column editors search. Its options route, `admin::entry_options::routes::<T>`, is registered per target type.
+- **The options route also takes `?id=`**, because the form stores only an id and the widget needs that entry's title. It lists drafts, returns at most 20 matches by title, and `ReferenceConfig` carries `excludedId` so an entry isn't offered to itself.
+- **Public links come from `published_targets`, not `public_value`.** It takes a slice of entries and runs one query. It requires a `Publishable` target, and `Reference::public_value` is `null`, so `public_values` never names a draft.
+
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 
 - Article's Edit page keeps its `article` prop next to `fields` and `entry`, for `StatusBadge`, `PublicationControls` and the unchanged `equals("article.slug", ..)` assertion. Phase 3 drops it with the listed test edit, and Phase 4 replaces it with `entry.publication`.

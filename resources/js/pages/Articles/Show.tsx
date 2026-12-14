@@ -1,3 +1,5 @@
+import { Link } from '@inertiajs/react';
+
 import SiteLayout from '@/layouts/SiteLayout';
 import { formatDate } from '@/lib/date';
 
@@ -9,9 +11,10 @@ interface Props {
     };
     bodyHtml: string;
     updatedOn: string | null;
+    relatedArticle: { title: string; url: string } | null;
 }
 
-export default function Show({ article, bodyHtml, updatedOn }: Props) {
+export default function Show({ article, bodyHtml, updatedOn, relatedArticle }: Props) {
     return (
         <SiteLayout>
             <article>
@@ -30,6 +33,21 @@ export default function Show({ article, bodyHtml, updatedOn }: Props) {
                 </header>
                 {/* The server renders this from the typed RichText tree and escapes every value. */}
                 <div className="prose-body mt-8" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+                {relatedArticle && (
+                    <aside aria-labelledby="related-article" className="mt-10 border-t border-zinc-200 pt-6">
+                        <h2 id="related-article" className="text-sm font-medium text-zinc-500">
+                            Related article
+                        </h2>
+                        <p className="mt-1">
+                            <Link
+                                href={relatedArticle.url}
+                                className="text-lg font-medium underline underline-offset-4"
+                            >
+                                {relatedArticle.title}
+                            </Link>
+                        </p>
+                    </aside>
+                )}
             </article>
         </SiteLayout>
     );
