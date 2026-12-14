@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: phases P1 (the media table and model), P2 (the upload resource and the Media page), P3 (the variants) and P4 (the Media field, as the article's Image) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phases P1 (the media table and model), P2 (the upload resource and the Media page), P3 (the variants), P4 (the Media field, as the article's Image) and P5 (deletion) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
@@ -145,6 +145,13 @@ Under M7 (b), deleting a media row clears the Media field in each entry that use
 - The row is deleted in a transaction. The original and its variants are removed with `storage::delete` after the commit. A missing file counts as deleted, so a retry is safe.
 - If a file delete fails after the row is gone, the file is an orphan. It is logged, and M8 decides whether a sweep removes it.
 - Deleting media never deletes an entry. It only clears the reference.
+
+As built (phase P5):
+
+- `GET /admin/media/{id}/entries` (`src/http/handlers/admin/media_entries.rs`) lists the entries whose media field names the file. The Media page shows them in its confirmation before `DELETE /admin/media/{id}`.
+- A content type with a media field has to be named in that handler, as Article and Page are.
+- Clearing a reference leaves the entry's `updated_at` as it was.
+- A resize job still running when its media is deleted removes the variants it wrote.
 
 ## 10. How a Media field plugs into the field adapter
 
