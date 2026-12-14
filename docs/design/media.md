@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: design only, no code. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phase P1 (the media table and model, section 11) is built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
