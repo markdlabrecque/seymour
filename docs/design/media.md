@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: phases P1 (the media table and model) and P2 (the upload resource and the Media page) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phases P1 (the media table and model), P2 (the upload resource and the Media page) and P4 (the Media field, as the article's Image) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
@@ -142,7 +142,7 @@ This maps the `Media` row of field-adapter.md 4.4 to the design above.
 
 | 4.4 says | This design |
 | --- | --- |
-| Column `Option<u64>`, a foreign id to a `media` table | `media_id` as `Option<u64>`, a foreign key to `media.id` with `on delete set null` (M7 b) |
+| Column `Option<u64>`, a foreign id to a `media` table | An `Option<u64>` column named for what it holds (`articles.image_id`), a foreign key to `media.id` with `on delete set null` (M7 b) |
 | Rule `exists_in(media, id)` | `exists("media", "id")`. The framework's name for the rule is `exists`. `exists_in` is the name field-adapter.md uses, and it means the same thing. |
 | Widget `media`: pick or upload | A picker that reads `GET /admin/media` (a lazy prop, or a JSON search route, as Reference does in phase 8), plus an upload that posts to `POST /admin/media` and selects the returned id |
 | `public_value` `{ url, alt, width, height }` | Read from the media row, batch-loaded by the public handler (section 8) |
@@ -157,6 +157,13 @@ What a new field file touches, as 4.4 requires:
 The core pipeline, handlers, form and pages stay as they are (Section 5 of field-adapter.md). `every_content_type_matches_its_table` checks that the column exists and that its nullability matches the field's optionality.
 
 Media is not a content type. It is a library with its own resource, as section 5 describes, so it does not implement `ContentType`.
+
+As built (phase P4):
+
+- The field type is `MediaField`, and Article has one, the optional Image. Pages have none.
+- The picker reads the whole library from `GET /admin/media`, which needs no new route or lazy prop. The edit form reads it too when the article has an image, to show it.
+- `public_value` is `null` for now. Phase P6 reads the media row.
+- The widget and the Media page share the upload fields (`resources/js/components/admin/MediaUpload.tsx`).
 
 The Media field needs two earlier phases: `Field::public_value` from phase 6, and the picker and options pattern from phase 8.
 

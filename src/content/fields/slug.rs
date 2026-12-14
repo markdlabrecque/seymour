@@ -283,6 +283,7 @@ mod tests {
             slug: "hello".to_owned(),
             body: RichText::paragraph("Hi"),
             related_article_id: None,
+            image_id: None,
             status: Status::Draft,
             published_at,
             updated_on: None,

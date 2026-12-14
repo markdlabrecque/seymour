@@ -194,7 +194,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .assert_inertia()
         .component("Admin/Entries/Create")
         .equals("schemaVersion", 1)
-        .has_count("fields", 5)
+        .has_count("fields", 6)
         .equals("fields.0.name", "title")
         .equals("fields.0.kind", "text")
         .equals("fields.0.config.maxLength", 255)
@@ -212,6 +212,9 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .equals("fields.3.kind", "date")
         .equals("fields.4.name", "related_article_id")
         .equals("fields.4.kind", "reference")
+        .equals("fields.5.name", "image_id")
+        .equals("fields.5.kind", "media")
+        .equals("fields.5.config.libraryUrl", "/admin/media")
         .missing("entry");
 
     app.get(format!("/admin/articles/{}/edit", published.id))
