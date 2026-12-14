@@ -52,6 +52,5 @@ pub fn routes(route: &mut Router) {
             admin::entry_publication::routes::<Page>(route);
         });
 
-    // Published pages answer at `/{slug}`. Keep this last.
     route.fallback(pages::show);
 }
