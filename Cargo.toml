@@ -11,6 +11,7 @@ publish = false
 name = "app"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 laravel-rust = { version = "0.3", features = ["database-postgres", "redis", "sqs"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }

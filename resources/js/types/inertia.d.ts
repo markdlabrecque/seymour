@@ -21,7 +21,7 @@ declare module '@inertiajs/core' {
             name: string;
             status: string | null;
             auth: { user: SharedUser | null };
-            /** One link per content type, for signed-in editors. */
+            /** One link per content type, then the media library, for signed-in editors. */
             adminNav: AdminNavLink[] | null;
             /** Pages for the public header; absent on admin pages, null on a missed address. */
             siteNav?: SiteNavLink[] | null;

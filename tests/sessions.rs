@@ -97,6 +97,7 @@ async fn editors_see_the_admin_with_their_name_shared(app: Application) -> larav
             json!([
                 { "label": "Articles", "href": "/admin/articles" },
                 { "label": "Pages", "href": "/admin/pages" },
+                { "label": "Media", "href": "/admin/media" },
             ]),
         );
     Ok(())

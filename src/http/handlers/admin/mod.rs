@@ -7,6 +7,7 @@ use crate::models::{Article, Page};
 pub mod entries;
 pub mod entry_options;
 pub mod entry_publication;
+pub mod media;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]
@@ -21,10 +22,15 @@ pub struct NavLink {
     pub href: String,
 }
 
-/// The admin navigation: one link per content type.
+/// The admin navigation: one link per content type, then the media library.
 #[must_use]
 pub fn nav() -> Vec<NavLink> {
-    vec![link::<Article>(), link::<Page>()]
+    let media = NavLink {
+        label: "Media",
+        href: "/admin/media".to_owned(),
+    };
+
+    vec![link::<Article>(), link::<Page>(), media]
 }
 
 fn link<M: ContentType>() -> NavLink {
