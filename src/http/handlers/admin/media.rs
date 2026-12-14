@@ -15,6 +15,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
+use crate::jobs::make_variants::MakeVariants;
 use crate::models::Media;
 
 const DISK: &str = "public";
@@ -128,6 +129,11 @@ pub async fn store(Valid(input): Valid<StoreMedia>) -> laravel::Result<(StatusCo
             return Err(error);
         }
     };
+
+    // Pages use the original until the copies exist, so the upload stands without them.
+    if let Err(error) = (MakeVariants { media: media.clone() }).dispatch().await {
+        tracing::error!(media = media.id, %error, "could not queue the resized copies");
+    }
 
     Ok((StatusCode::CREATED, Json(MediaItem::of(media).await?)))
 }

@@ -58,3 +58,8 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Unoptimized, resizing a 40 megapixel upload takes about half a minute, too long for a test request
+# and close to the queue's job timeout.
+[profile.dev.package.image]
+opt-level = 3

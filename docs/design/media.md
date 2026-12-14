@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: phases P1 (the media table and model), P2 (the upload resource and the Media page) and P4 (the Media field, as the article's Image) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phases P1 (the media table and model), P2 (the upload resource and the Media page), P3 (the variants) and P4 (the Media field, as the article's Image) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
@@ -89,7 +89,7 @@ The picker and the field widget post to this route with `fetch`, and read the JS
 - A decorative image keeps no alt text: the upload and `PATCH` store `null`.
 - `index` returns the whole library, newest first, without pages. It answers JSON to a request that asks for JSON, and the Media page to any other.
 - `PATCH` returns the updated media as JSON. A field it leaves out keeps its value.
-- Step 6 waits for phase P3.
+- Step 6 (phase P3) queues the job after the row is committed. If queueing fails, the upload still succeeds and the failure is logged.
 
 Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
 
@@ -114,6 +114,16 @@ Under M3 (b), the upload stores the original, and a queued job then writes one f
 - Until the job finishes, the public value serves the original. No page depends on the job.
 - A failed job leaves the original usable. It logs through `tracing`. A retry command is out of scope here.
 - The crate is chosen at build time (M10). It goes through `cargo add`, `cargo deny` and `cargo shear`, as AGENTS.md requires.
+
+As built (phase P3), in `src/jobs/make_variants.rs`:
+
+- A width is made only when it is below the original's displayed width, so a narrow image has fewer variants or none.
+- GIFs get no variants, because resizing drops animation. An animated PNG or WebP does get variants, and they are still images of its first frame. Phase P6 has to decide what `srcset` does with those.
+- The job turns each variant as the original's EXIF orientation asks and writes no EXIF. It keeps the original's colour profile.
+- JPEG variants are saved at quality 85. WebP variants are lossless, the only WebP encoding the `image` crate has, so one made from a lossy original can be large for its width.
+- A job that fails keeps no variant files and leaves `variants` empty. It is not retried.
+- The job needs a queue worker (`npm run dev` starts one). Media uploaded before this phase has no variants.
+- `Cargo.toml` optimizes the `image` crate in development builds, where a 40 million pixel resize otherwise takes about half a minute.
 
 Under M3 (a), there are no variants and no crate for them. Under M3 (c), the same crate runs on request, which puts the cost on the page load.
 
