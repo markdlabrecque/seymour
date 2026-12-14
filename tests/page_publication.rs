@@ -1,5 +1,5 @@
 //! Issue #18: pages publish, unpublish and lock their slug as articles do in
-//! `article_publication.rs`. Pages have no public address yet, so these read the stored entry.
+//! `article_publication.rs`. These read the stored entry; `pages.rs` covers the public page.
 
 use app::content::Publishable;
 use app::models::{Page, Status, User};

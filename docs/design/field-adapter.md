@@ -371,7 +371,7 @@ Public handlers stay per type. They call a helper:
 let props = Article::fields().public_values(&article); // { title, slug, body: "<p>…</p>" }
 ```
 
-Article's public handler does not change in this plan, which keeps `bodyHtml` and the current `Articles/Show` props exactly as they are. Page's public handler uses the helper from the start. Moving Article to the helper later would be a separate, small PR that renames a prop.
+Article's public props do not change in this plan, which keeps `bodyHtml` and the current `Articles/Show` props exactly as they are. Page's public handler uses the helper from the start. Moving Article to the helper later would be a separate, small PR that renames a prop.
 
 ### 4.8 Pages at the site root
 
@@ -584,6 +584,13 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **The route walk skips names that can't be slugs.** The framework registers `/_workflow/resume`, so `reserved_slugs_cover_every_top_level_route` checks only slug-shaped first segments. Its third check, that every `RESERVED` entry is slug-shaped, is a test of its own.
 - **`show_in_nav` is a `#[default]` column**, so factories and `create!` can leave it out. `Boolean` has no `.initial(..)`: it starts as `false`.
 - **One existing test changed.** `tests/sessions.rs` lists the whole admin nav, which now includes Pages.
+
+### What Phase 6 built differently
+
+- **`public_value` returns a `Result`**, as `admin_value` does, and so does `Fields::public_values`.
+- **`public_values` includes every field.** Page's props carry `show_in_nav`, which `Pages/Show` ignores. A type with a field visitors shouldn't see can't use the helper as it is.
+- **Article's public handlers query `Article::published()`.** Their props don't change.
+- **The slug message's example is a `Slug::example(..)` option.** Without it the message names no example.
 
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 

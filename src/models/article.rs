@@ -34,6 +34,7 @@ impl ContentType for Article {
             .add(
                 Slug::new(Self::slug, "Slug")
                     .unique()
+                    .example("my-first-article")
                     .locked_when(Self::was_published)
                     .prefix("/articles/")
                     .locked_message("This article has been published, so its slug can't change.")

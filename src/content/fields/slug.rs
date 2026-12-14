@@ -11,7 +11,7 @@ use super::text::trim;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
 
 const MAX_LENGTH: usize = 255;
-const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens, like my-first-article.";
+const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens.";
 const RESERVED_MESSAGE: &str = "This address is used by the site. Choose another.";
 
 /// The part of an entry's address that names it, such as `my-first-article`.
@@ -21,6 +21,7 @@ const RESERVED_MESSAGE: &str = "This address is used by the site. Choose another
 pub struct Slug<M, V> {
     column: Column<M, V>,
     label: &'static str,
+    example: Option<&'static str>,
     unique: bool,
     reserved: &'static [&'static str],
     locked_when: Option<fn(&M) -> bool>,
@@ -36,6 +37,7 @@ impl<M, V: SlugColumn> Slug<M, V> {
         Self {
             column,
             label,
+            example: None,
             unique: false,
             reserved: &[],
             locked_when: None,
@@ -44,6 +46,13 @@ impl<M, V: SlugColumn> Slug<M, V> {
             hint: "Lowercase letters, numbers and hyphens.",
             locked_hint: "Locked: this can't change any more.",
         }
+    }
+
+    /// A well-formed slug for the message a badly formed one gets, such as `about-us`.
+    #[must_use]
+    pub fn example(mut self, example: &'static str) -> Self {
+        self.example = Some(example);
+        self
     }
 
     /// Rejects a slug that another row of the table already has.
@@ -93,6 +102,13 @@ impl<M, V: SlugColumn> Slug<M, V> {
     pub fn locked_hint(mut self, hint: &'static str) -> Self {
         self.locked_hint = hint;
         self
+    }
+
+    fn shape_message(&self) -> String {
+        match self.example {
+            Some(example) => format!("{}, like {example}.", SHAPE_MESSAGE.trim_end_matches('.')),
+            None => SHAPE_MESSAGE.to_owned(),
+        }
     }
 
     fn is_locked(&self, entry: Option<&M>) -> bool {
@@ -163,7 +179,7 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
         let mut rules = vec![
             Rule::string(),
             Rule::max_length(MAX_LENGTH),
-            Rule::custom(SlugShape).message(SHAPE_MESSAGE),
+            Rule::custom(SlugShape).message(self.shape_message()),
         ];
         if !self.reserved.is_empty() {
             rules.push(Rule::not_one_of(self.reserved.iter().copied()).message(RESERVED_MESSAGE));
@@ -306,6 +322,18 @@ mod tests {
         for bad in ["", "-a", "a-", "a--b", "Hello", "has space", "ünïcode", "a_b", "a.b"] {
             assert!(!is_slug(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_shape_message_has_an_example_only_when_given_one() {
+        assert_eq!(
+            slug().shape_message(),
+            "Use lowercase letters, numbers and single hyphens."
+        );
+        assert_eq!(
+            slug().example("about-us").shape_message(),
+            "Use lowercase letters, numbers and single hyphens, like about-us."
+        );
     }
 
     #[test]

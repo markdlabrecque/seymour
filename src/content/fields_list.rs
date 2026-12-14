@@ -1,3 +1,5 @@
+use serde_json::{Map, Value};
+
 use super::ContentType;
 use super::field::{AnyField, Field};
 
@@ -24,6 +26,20 @@ impl<M: ContentType> Fields<M> {
 
     pub fn iter(&self) -> impl Iterator<Item = &dyn AnyField<M>> {
         self.fields.iter().map(Box::as_ref)
+    }
+
+    /// Each field's value in `entry` as a public page receives it, keyed by field name.
+    ///
+    /// Every field is included, so a public page's handler must not use this for a type with a
+    /// field visitors shouldn't see.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a field's value can't be serialized.
+    pub fn public_values(&self, entry: &M) -> serde_json::Result<Map<String, Value>> {
+        self.iter()
+            .map(|field| Ok((field.name().to_owned(), field.public_value(entry)?)))
+            .collect()
     }
 }
 

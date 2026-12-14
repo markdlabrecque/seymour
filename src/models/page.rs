@@ -1,4 +1,5 @@
 use laravel::db::Builder;
+use laravel::head::Head;
 use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
@@ -37,6 +38,7 @@ impl ContentType for Page {
             .add(
                 Slug::new(Self::slug, "Slug")
                     .unique()
+                    .example("about-us")
                     .reserved(RESERVED)
                     .locked_when(Self::was_published)
                     .locked_message("This page has been published, so its slug can't change.")
@@ -65,6 +67,10 @@ impl ContentType for Page {
         self.updated_at
     }
 
+    fn public_url(&self) -> Option<String> {
+        Some(format!("/{}", self.slug))
+    }
+
     fn publication(&self) -> Option<Publication> {
         Some(Publication {
             status: *Self::status_column().get(self),
@@ -80,6 +86,12 @@ impl Publishable for Page {
 
     fn published_at_column() -> Column<Self, Option<Timestamp>> {
         Self::published_at
+    }
+}
+
+impl From<&Page> for Head {
+    fn from(page: &Page) -> Self {
+        Head::new().title(&page.title)
     }
 }
 
