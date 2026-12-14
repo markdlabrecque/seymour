@@ -13,6 +13,12 @@ export type BooleanConfig = Record<symbol, never>;
 
 export type DateConfig = Record<symbol, never>;
 
+export type ReferenceConfig = { optionsUrl: string, 
+/**
+ * The entry being edited, when it is of the target's type and so can't be picked.
+ */
+excludedId: number | null, };
+
 export type FieldSchemaOf<C> = { name: string, label: string, required: boolean, initial: unknown, config: C, };
 
 export type FieldSchema =
@@ -20,7 +26,8 @@ export type FieldSchema =
     | (FieldSchemaOf<SlugConfig> & { kind: 'slug' })
     | (FieldSchemaOf<RichTextConfig> & { kind: 'richText' })
     | (FieldSchemaOf<BooleanConfig> & { kind: 'boolean' })
-    | (FieldSchemaOf<DateConfig> & { kind: 'date' });
+    | (FieldSchemaOf<DateConfig> & { kind: 'date' })
+    | (FieldSchemaOf<ReferenceConfig> & { kind: 'reference' });
 
 export type PublicationStatus = 'draft' | 'published';
 

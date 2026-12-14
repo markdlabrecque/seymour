@@ -2,6 +2,7 @@ import { createElement, type ComponentType } from 'react';
 
 import BooleanWidget from './BooleanWidget';
 import DateWidget from './DateWidget';
+import ReferenceWidget from './ReferenceWidget';
 import RichTextWidget from './RichTextWidget';
 import type { FieldSchema } from './schema';
 import SlugWidget from './SlugWidget';
@@ -16,6 +17,7 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     richText: RichTextWidget,
     boolean: BooleanWidget,
     date: DateWidget,
+    reference: ReferenceWidget,
 };
 
 type Rest = Omit<WidgetProps, 'schema'>;
