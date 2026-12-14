@@ -1,0 +1,177 @@
+# Design: media uploads
+
+Status: design only, no code. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+
+The owner decisions in section 2 are open. Each has a recommended default, and none is settled until the owner answers it. Application code waits for those answers.
+
+Checked against laravel-rust 0.3.0's installed docs: `docs/filesystem.md`, `docs/requests.md`, `docs/validation.md` and `docs/middleware.md`. Each claim below names its section.
+
+## 1. Problem
+
+Articles and pages have no images. An editor needs to pick an existing image or upload a new one, give it alt text, and have the public page show it with a URL, alt text and dimensions.
+
+Media is a library. One media file can be used by several entries, and no single entry owns it.
+
+Non-goals for this design: video and documents, cropping by editors, browser-to-storage direct uploads (section 5), and revisions of a media file. A new file is a new media row. That matches decision 6 in section 9 of field-adapter.md, which keeps revisions off the roadmap.
+
+## 2. Owner decisions
+
+| # | Question | Options | Recommended default | What the default gives up | Status |
+| --- | --- | --- | --- | --- | --- |
+| M1 | Which disk holds media | (a) the `public` disk, served at `/storage`; (b) a private disk served only through signed temporary URLs | (a) | Access control: anyone with a media URL can fetch it. Media on a public page is public anyway | Open |
+| M2 | Largest accepted file | (a) 5 MB; (b) 10 MB; (c) 25 MB, which needs a `LimitUploads` on the route | (b) 10 MB | Large photos from a camera or scanner | Open |
+| M3 | Image variants | (a) none, pages serve the original; (b) fixed widths generated in a queued job at upload; (c) generated on request | (b) | (a) avoids a crate and a worker, but every page loads full-size originals. (c) puts resizing on the request path | Open |
+| M4 | Variant widths, in pixels | Any set. Suggested: 320, 800, 1600 | 320, 800, 1600 | Other sizes need a new variant, and existing media keeps the old set | Open |
+| M5 | Alt text on upload | (a) required; (b) optional, with a "decorative" tick | (a) required | Upload friction. Decorative images need an empty alt, which the tick would give | Open |
+| M6 | Who may upload and manage media | (a) any signed-in admin, as articles and pages allow today; (b) a policy per action | (a) | Finer control later needs a policy, which can be added then | Open |
+| M7 | Deleting media that an entry uses | (a) refuse while referenced, and name the entries; (b) clear the reference in those entries, then delete | (a) | Quick cleanup. Entries never lose an image without someone choosing it | Open |
+| M8 | Uploads that no entry uses | (a) keep them in the library; (b) delete them after a set number of days | (a) | Storage hygiene. (b) needs a scheduled sweep and can remove a file someone meant to use | Open |
+| M9 | How the file arrives | (a) multipart POST to `admin/media`, stored by the server; (b) `temporary_upload_url`, sent straight to the bucket | (a) | (b) saves server bandwidth on large files, but the server checks nothing before the file lands, and it only pays off on S3 | Open |
+| M10 | Where width and height come from | (a) read from the image when it is uploaded; (b) left empty, and the browser fills them in | (a) | (a) needs an image decoder crate. The same crate serves M3 | Open |
+
+The decisions reach the build plan as follows: M1 to M3 and M10 decide the storage and dependency work in phase M2 and M3. M5 and M6 shape the upload form. M7 decides the foreign key in phase M4.
+
+## 3. What laravel-rust 0.3.0 provides
+
+| Capability | What the installed docs say | Where |
+| --- | --- | --- |
+| Named disks | `local` (`storage/app/private`, the default), `public` (`storage/app/public`, served at `/storage`), and `s3`. Custom disks are added in `src/config/filesystems.rs`. | `filesystem.md`, Configuration |
+| Mounts | A custom local disk serves nothing over HTTP until it has `.mount(..)`. `.public()` allows direct downloads. A route with the same path as a mount takes precedence. | `filesystem.md`, The public disk |
+| Upload field | An `UploadedFile` field on a `#[laravel::input]` struct, received through `Valid<T>`. `Option<UploadedFile>` for an optional file. | `requests.md`, Retrieving uploaded files |
+| Type from contents | `content_type()` and `extension()` read the file's first bytes, not the client's name. `client_name` and `client_extension` are what the browser claimed. | `requests.md`, File names, types, and extensions |
+| Keeping an upload | `file.store(dir).disk(..)` returns the stored path, under a random name. `store_as` names the file. Never pass `client_name` to either. | `filesystem.md`, File uploads; `requests.md`, Keeping uploaded files |
+| Form size | 16 MB and 20 files by default. `LimitUploads::megabytes(n)` raises the limit on one route. `SERVER_MAX_FILE_UPLOADS` sets the file count. | `requests.md`, Retrieving uploaded files; `middleware.md`, Body size |
+| Image rule | `image` accepts JPEG, PNG, GIF, BMP and WebP, judged by contents. SVG fails it. `max_kilobytes(n)` sets the size limit. | `validation.md`, Files |
+| Existence | `exists(Model::id)` or `exists("media", "id")`. `each(exists(..))` runs one query per item. | `validation.md`, Database records (around line 1198) |
+| URLs | `storage::disk(name)?.url(path)` returns the public URL. On S3 it uses `AWS_URL` when set. | `filesystem.md`, File URLs |
+| Temporary URLs | `storage::temporary_url(path, 5.minutes())` signs a URL for a private file. `temporary_upload_url` returns a direct-upload target. | `filesystem.md`, Temporary URLs |
+| Delete | `storage::delete(path)`. A missing path succeeds without error, so a retry is safe. | `filesystem.md`, Deleting files |
+| Tests | `storage::fake` replaces any disk with an empty temporary directory for one test. | `filesystem.md`, Testing |
+
+**Not provided:** the installed docs have no image resizing, thumbnail or variant API, and no image dimensions on `UploadedFile`. A search of `docs/` for resize, thumbnail, variant and dimension found only unrelated pages (enum variants, search, errors). So M3 and M10 need an image crate, added with `cargo add` and checked against `deny.toml`. That is a dependency decision, and this design does not make it.
+
+**Production constraint.** The docs say container disks reset on each deploy and are not shared between instances. Media on the local `public` disk therefore works only in development, or in production with a shared bucket. The `s3` feature is not enabled in `Cargo.toml` today (`features = ["database-postgres", "redis", "sqs"]`). Choosing an S3 bucket adds that feature.
+
+## 4. Storage disk
+
+With M1 (a), media files go on the `public` disk, under the path that `store("media")` generates. The path is saved on the media row.
+
+- `public` already serves files at `/storage`, so no mount is added. `storage` is already in `RESERVED` (`src/routes/web.rs`), so no page can take `/storage/...`.
+- With M1 (b), a private disk is added in `src/config/filesystems.rs`, with no `.public()`, and served through `temporary_url`. Every page would then need a signed URL, which the public value (section 8) must carry.
+- A dedicated media disk with its own `.mount("/media")` is not recommended. `/media` would then need a reserved slug, or a page with that slug would be unreachable.
+
+## 5. Upload resource (multipart)
+
+With M9 (a), media gets a resource of its own, under `admin/media`. It follows the handler rules in AGENTS.md: standard CRUD verbs, and a sub-resource only where the verbs do not fit.
+
+| Route | Handler | Purpose |
+| --- | --- | --- |
+| `GET /admin/media` | `index` | The library, as JSON for the picker and as a page |
+| `POST /admin/media` | `store` | Multipart upload: file and alt text. Returns the new media as JSON with 201 |
+| `PATCH /admin/media/{id}` | `update` | Change the alt text only |
+| `DELETE /admin/media/{id}` | `destroy` | Delete under M7 (section 9) |
+
+The `store` flow:
+
+1. `Valid<StoreMedia>` checks the file and the alt text (section 6). Nothing is written before it passes.
+2. Read the width and height (M10 a).
+3. `file.store("media").disk("public")` writes the original under a random name. Its extension comes from `extension()`, after the `image` rule has passed.
+4. Insert the media row in a transaction.
+5. If the insert fails, `storage::delete` removes the stored file, so a failed request leaves no orphan.
+6. Queue the variants (section 7).
+
+The default 16 MB form limit covers M2 (b), so no `LimitUploads` is needed. M2 (c) would add one on this route only.
+
+The picker and the field widget post to this route with `fetch`, and read the JSON. Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
+
+## 6. Validation
+
+| Input | Rule | Notes |
+| --- | --- | --- |
+| `file` | `required`, `image`, `max_kilobytes(n)` | `n` follows M2. `image` checks contents, so a renamed text file fails. SVG fails and is excluded by design. |
+| `alt` | `required` under M5 (a), trimmed, `max_length(500)` | 500 is a proposed limit, not an owner decision. |
+| Pixel count | Reject when width times height is above a proposed 40 million pixels | This guards against a small file that decodes to a very large image. The limit is proposed, not an owner decision. |
+| Name | Never used for the path or the stored name | The docs warn that the client name is untrusted. |
+| Extension | Taken from `extension()` | Only trusted after `image` passes. |
+
+The public value never includes the client name.
+
+## 7. Image variants
+
+Under M3 (b), the upload stores the original, and a queued job then writes one file per width in M4, keeping the aspect ratio and never upscaling.
+
+- Variant files sit beside the original: `media/{name}-{width}.{ext}`. The format is unchanged. Format conversion is out of scope.
+- The media row keeps the variant paths in a `variants` jsonb column, keyed by width.
+- Until the job finishes, the public value serves the original. No page depends on the job.
+- A failed job leaves the original usable. It logs through `tracing`. A retry command is out of scope here.
+- The crate is chosen at build time (M10). It goes through `cargo add`, `cargo deny` and `cargo shear`, as AGENTS.md requires.
+
+Under M3 (a), there are no variants and no crate for them. Under M3 (c), the same crate runs on request, which puts the cost on the page load.
+
+## 8. Public URLs
+
+- The public `url` is `disk.url(path)` on the `public` disk. That gives `/storage/media/...` on this host. With S3 it uses `AWS_URL`, so a CDN can serve it.
+- The public value is `{ url, alt, width, height }`, as section 4.4 says. Its `url` is the original, because variants are not in that shape. Serving `srcset` later would change the public value, and that change would need its own decision.
+- Public pages batch-load media, as phase 8 batch-loads references, so a page with many images makes no query per image.
+- Page slugs cannot shadow `/storage/...` because `storage` is already in `RESERVED`.
+- Cache headers are out of scope here.
+
+Under M1 (b), `url` becomes `temporary_url(path, ..)`, which is signed and expires. Public pages would then re-sign on every render.
+
+## 9. Deletion
+
+Under M7 (a), a media row is deleted only when no entry uses it.
+
+- The Media field's column is a foreign key to `media.id`, with `on delete restrict` (section 10). The database itself then refuses to delete a referenced row. The admin view checks first, so it can name the entries.
+- The row is deleted in a transaction. The original and its variants are removed with `storage::delete` after the commit. A missing file counts as deleted, so a retry is safe.
+- If a file delete fails after the row is gone, the file is an orphan. It is logged, and M8 decides whether a sweep removes it.
+- Deleting media never deletes or edits an entry.
+
+Under M7 (b), the `on delete` rule becomes `set null` in each referencing table, which needs a migration per table. That is one reason the default is (a).
+
+## 10. How a Media field plugs into the field adapter
+
+This maps the `Media` row of field-adapter.md 4.4 to the design above.
+
+| 4.4 says | This design |
+| --- | --- |
+| Column `Option<u64>`, a foreign id to a `media` table | `media_id` as `Option<u64>`, a foreign key to `media.id` with `on delete restrict` (M7 a) |
+| Rule `exists_in(media, id)` | `exists("media", "id")`. The framework's name for the rule is `exists`. `exists_in` is the name field-adapter.md uses, and it means the same thing. |
+| Widget `media`: pick or upload | A picker that reads `GET /admin/media` (a lazy prop, or a JSON search route, as Reference does in phase 8), plus an upload that posts to `POST /admin/media` and selects the returned id |
+| `public_value` `{ url, alt, width, height }` | Read from the media row, batch-loaded by the public handler (section 8) |
+
+What a new field file touches, as 4.4 requires:
+
+- One Rust file, `src/content/fields/media.rs`.
+- One React widget, `resources/js/components/fields/`.
+- One line in the `kinds()` list, which generates the TypeScript schema.
+- One line in the registry.
+
+The core pipeline, handlers, form and pages stay as they are (Section 5 of field-adapter.md). `every_content_type_matches_its_table` checks that the column exists and that its nullability matches the field's optionality.
+
+Media is not a content type. It is a library with its own resource, as section 5 describes, so it does not implement `ContentType`.
+
+The Media field needs two earlier phases: `Field::public_value` from phase 6, and the picker and options pattern from phase 8.
+
+## 11. Phased build plan
+
+This plan starts after the owner answers section 2. Each phase is one pull request into `develop`, and `scripts/check` passes before each merge.
+
+| # | PR | Scope | Needs first | How it is verified |
+| --- | --- | --- | --- | --- |
+| 9 | This document | The design and the owner decisions | Nothing | Review. The answers to section 2 are recorded before the merge |
+| M1 | Media table and model | Migration (`id`, `disk`, `path`, `mime`, `size_bytes`, `width`, `height`, `alt`, `variants` jsonb, timestamps), model, factory | Phase 9 merged | Migration test. Factory test. `storage::fake` is not needed yet |
+| M2 | Upload resource | `admin/media` `index`, `store`, `update` (alt text). Disk setup under M1 and M9. Validation under section 6 | M1, and M1, M2, M9, M10 answered | Feature tests with a real PNG fixture on `storage::fake`: store, read back, reject a non-image, reject SVG, reject an oversize file, reject a missing alt. Confirm the file exists on the disk and the row matches it |
+| M3 | Variants | Queued job, crate, `variants` column | M2 and M3 answered | Job test on a real fixture: each width is produced, no upscaling, original still served when the job fails |
+| M4 | Media field | `media.rs`, the picker and upload widget, the foreign key, the `kinds()` line, the registry line | Phases 6 and 8 merged, and M2 | Unit tests. Feature test for `exists` on save. Schema drift test. A manual browser check of pick and upload |
+| M5 | Deletion | `destroy` under M7, post-commit file removal | M4 and M7 answered | Feature tests: refused while referenced, with the entries named. Unreferenced media is deleted with its files. A retry after a missing file succeeds |
+| M6 | Public rendering | `public_value` batch loading for pages, public page output | Phase 6 merged, and M4 | Public page feature test renders `url`, `alt`, `width` and `height`. Query-count check. `scripts/public-bundle-check.mjs` passes |
+
+If M1 (b) or an S3 bucket is chosen, the build adds the `s3` feature in its own step. It is not part of M1.
+
+## 12. Risks
+
+- **Production storage.** The local disk resets on each deploy (section 3). Production needs a shared bucket before any upload is kept.
+- **Image size.** A small file can decode to a very large image. The pixel limit in section 6 guards against it.
+- **Orphan files.** A failed insert or a failed delete can leave a file with no row. Steps 5 and 9 contain both, and M8 decides whether a sweep removes what is left.
+- **Dependency.** M3 and M10 add an image crate. It needs `cargo deny` and `cargo shear` to pass.
