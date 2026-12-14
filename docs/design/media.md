@@ -2,7 +2,7 @@
 
 Status: design only, no code. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
-The owner decisions in section 2 are open. Each has a recommended default, and none is settled until the owner answers it. Application code waits for those answers.
+The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
 Checked against laravel-rust 0.3.0's installed docs: `docs/filesystem.md`, `docs/requests.md`, `docs/validation.md` and `docs/middleware.md`. Each claim below names its section.
 
@@ -18,18 +18,18 @@ Non-goals for this design: video and documents, cropping by editors, browser-to-
 
 | # | Question | Options | Recommended default | What the default gives up | Status |
 | --- | --- | --- | --- | --- | --- |
-| M1 | Which disk holds media | (a) the `public` disk, served at `/storage`; (b) a private disk served only through signed temporary URLs | (a) | Access control: anyone with a media URL can fetch it. Media on a public page is public anyway | Open |
-| M2 | Largest accepted file | (a) 5 MB; (b) 10 MB; (c) 25 MB, which needs a `LimitUploads` on the route | (b) 10 MB | Large photos from a camera or scanner | Open |
-| M3 | Image variants | (a) none, pages serve the original; (b) fixed widths generated in a queued job at upload; (c) generated on request | (b) | (a) avoids a crate and a worker, but every page loads full-size originals. (c) puts resizing on the request path | Open |
-| M4 | Variant widths, in pixels | Any set. Suggested: 320, 800, 1600 | 320, 800, 1600 | Other sizes need a new variant, and existing media keeps the old set | Open |
-| M5 | Alt text on upload | (a) required; (b) optional, with a "decorative" tick | (a) required | Upload friction. Decorative images need an empty alt, which the tick would give | Open |
-| M6 | Who may upload and manage media | (a) any signed-in admin, as articles and pages allow today; (b) a policy per action | (a) | Finer control later needs a policy, which can be added then | Open |
-| M7 | Deleting media that an entry uses | (a) refuse while referenced, and name the entries; (b) clear the reference in those entries, then delete | (a) | Quick cleanup. Entries never lose an image without someone choosing it | Open |
-| M8 | Uploads that no entry uses | (a) keep them in the library; (b) delete them after a set number of days | (a) | Storage hygiene. (b) needs a scheduled sweep and can remove a file someone meant to use | Open |
-| M9 | How the file arrives | (a) multipart POST to `admin/media`, stored by the server; (b) `temporary_upload_url`, sent straight to the bucket | (a) | (b) saves server bandwidth on large files, but the server checks nothing before the file lands, and it only pays off on S3 | Open |
-| M10 | Where width and height come from | (a) read from the image when it is uploaded; (b) left empty, and the browser fills them in | (a) | (a) needs an image decoder crate. The same crate serves M3 | Open |
+| M1 | Which disk holds media | (a) the `public` disk, served at `/storage`; (b) a private disk served only through signed temporary URLs | (a) | Access control: anyone with a media URL can fetch it. Media on a public page is public anyway | Answered: (a), as proposed |
+| M2 | Largest accepted file | (a) 5 MB; (b) 10 MB; (c) 25 MB, which needs a `LimitUploads` on the route | (b) 10 MB | Large photos from a camera or scanner | Answered: (b), as proposed |
+| M3 | Image variants | (a) none, pages serve the original; (b) fixed widths generated in a queued job at upload; (c) generated on request | (b) | (a) avoids a crate and a worker, but every page loads full-size originals. (c) puts resizing on the request path | Answered: (b), as proposed |
+| M4 | Variant widths, in pixels | Any set. Suggested: 320, 800, 1600 | 320, 800, 1600 | Other sizes need a new variant, and existing media keeps the old set | Answered: 320, 800 and 1600, as proposed |
+| M5 | Alt text on upload | (a) required; (b) optional, with a "decorative" tick | (a) required | Upload friction. Decorative images need an empty alt, which the tick would give | Answered: (b), changed from (a) |
+| M6 | Who may upload and manage media | (a) any signed-in admin, as articles and pages allow today; (b) a policy per action | (a) | Finer control later needs a policy, which can be added then | Answered: (a), as proposed |
+| M7 | Deleting media that an entry uses | (a) refuse while referenced, and name the entries; (b) clear the reference in those entries, then delete | (a) | Quick cleanup. Entries never lose an image without someone choosing it | Answered: (b), changed from (a) |
+| M8 | Uploads that no entry uses | (a) keep them in the library; (b) delete them after a set number of days | (a) | Storage hygiene. (b) needs a scheduled sweep and can remove a file someone meant to use | Answered: (a), as proposed |
+| M9 | How the file arrives | (a) multipart POST to `admin/media`, stored by the server; (b) `temporary_upload_url`, sent straight to the bucket | (a) | (b) saves server bandwidth on large files, but the server checks nothing before the file lands, and it only pays off on S3 | Answered: (a), as proposed |
+| M10 | Where width and height come from | (a) read from the image when it is uploaded; (b) left empty, and the browser fills them in | (a) | (a) needs an image decoder crate. The same crate serves M3 | Answered: (a), as proposed |
 
-The decisions reach the build plan as follows: M1 to M3 and M10 decide the storage and dependency work in phase M2 and M3. M5 and M6 shape the upload form. M7 decides the foreign key in phase M4.
+The answers reach the build plan as follows. M1, M2, M5, M6, M9 and M10 shape the upload resource in phase P2. M3, M4 and M10 shape the variants in phase P3. M7 sets the foreign key in phase P4 and the deletion in phase P5.
 
 ## 3. What laravel-rust 0.3.0 provides
 
@@ -57,7 +57,7 @@ The decisions reach the build plan as follows: M1 to M3 and M10 decide the stora
 With M1 (a), media files go on the `public` disk, under the path that `store("media")` generates. The path is saved on the media row.
 
 - `public` already serves files at `/storage`, so no mount is added. `storage` is already in `RESERVED` (`src/routes/web.rs`), so no page can take `/storage/...`.
-- With M1 (b), a private disk is added in `src/config/filesystems.rs`, with no `.public()`, and served through `temporary_url`. Every page would then need a signed URL, which the public value (section 8) must carry.
+- With M1 (b), media would go on the built-in `local` disk (`storage/app/private`), which serves signed `temporary_url` links, as the disk table in `filesystem.md` says. A custom disk would need a `.mount(..)` path, and that path would go in `RESERVED`. Every page would then need a signed URL, which the public value (section 8) must carry.
 - A dedicated media disk with its own `.mount("/media")` is not recommended. `/media` would then need a reserved slug, or a page with that slug would be unreachable.
 
 ## 5. Upload resource (multipart)
@@ -89,7 +89,7 @@ The picker and the field widget post to this route with `fetch`, and read the JS
 | Input | Rule | Notes |
 | --- | --- | --- |
 | `file` | `required`, `image`, `max_kilobytes(n)` | `n` follows M2. `image` checks contents, so a renamed text file fails. SVG fails and is excluded by design. |
-| `alt` | `required` under M5 (a), trimmed, `max_length(500)` | 500 is a proposed limit, not an owner decision. |
+| `alt` | Optional under M5 (b), trimmed, `max_length(500)`. A `decorative` flag may be set instead of text, and the public value's `alt` is then empty. | 500 is a proposed limit, not an owner decision. |
 | Pixel count | Reject when width times height is above a proposed 40 million pixels | This guards against a small file that decodes to a very large image. The limit is proposed, not an owner decision. |
 | Name | Never used for the path or the stored name | The docs warn that the client name is untrusted. |
 | Extension | Taken from `extension()` | Only trusted after `image` passes. |
@@ -98,7 +98,7 @@ The public value never includes the client name.
 
 ## 7. Image variants
 
-Under M3 (b), the upload stores the original, and a queued job then writes one file per width in M4, keeping the aspect ratio and never upscaling.
+Under M3 (b), the upload stores the original, and a queued job then writes one file per width in M4, keeping the aspect ratio and never upscaling. Until srcset is decided, the public value still serves the original, so the variant files are stored and no page serves them yet.
 
 - Variant files sit beside the original: `media/{name}-{width}.{ext}`. The format is unchanged. Format conversion is out of scope.
 - The media row keeps the variant paths in a `variants` jsonb column, keyed by width.
@@ -120,14 +120,12 @@ Under M1 (b), `url` becomes `temporary_url(path, ..)`, which is signed and expir
 
 ## 9. Deletion
 
-Under M7 (a), a media row is deleted only when no entry uses it.
+Under M7 (b), deleting a media row clears the Media field in each entry that uses it, then deletes the files. Entries lose the image without a refusal, so the admin view lists the entries that will be cleared before the delete runs.
 
-- The Media field's column is a foreign key to `media.id`, with `on delete restrict` (section 10). The database itself then refuses to delete a referenced row. The admin view checks first, so it can name the entries.
+- The Media field's column is a foreign key to `media.id` with `on delete set null` (section 10). The database clears each reference in the same transaction as the row delete.
 - The row is deleted in a transaction. The original and its variants are removed with `storage::delete` after the commit. A missing file counts as deleted, so a retry is safe.
 - If a file delete fails after the row is gone, the file is an orphan. It is logged, and M8 decides whether a sweep removes it.
-- Deleting media never deletes or edits an entry.
-
-Under M7 (b), the `on delete` rule becomes `set null` in each referencing table, which needs a migration per table. That is one reason the default is (a).
+- Deleting media never deletes an entry. It only clears the reference.
 
 ## 10. How a Media field plugs into the field adapter
 
@@ -135,7 +133,7 @@ This maps the `Media` row of field-adapter.md 4.4 to the design above.
 
 | 4.4 says | This design |
 | --- | --- |
-| Column `Option<u64>`, a foreign id to a `media` table | `media_id` as `Option<u64>`, a foreign key to `media.id` with `on delete restrict` (M7 a) |
+| Column `Option<u64>`, a foreign id to a `media` table | `media_id` as `Option<u64>`, a foreign key to `media.id` with `on delete set null` (M7 b) |
 | Rule `exists_in(media, id)` | `exists("media", "id")`. The framework's name for the rule is `exists`. `exists_in` is the name field-adapter.md uses, and it means the same thing. |
 | Widget `media`: pick or upload | A picker that reads `GET /admin/media` (a lazy prop, or a JSON search route, as Reference does in phase 8), plus an upload that posts to `POST /admin/media` and selects the returned id |
 | `public_value` `{ url, alt, width, height }` | Read from the media row, batch-loaded by the public handler (section 8) |
@@ -159,15 +157,15 @@ This plan starts after the owner answers section 2. Each phase is one pull reque
 
 | # | PR | Scope | Needs first | How it is verified |
 | --- | --- | --- | --- | --- |
-| 9 | This document | The design and the owner decisions | Nothing | Review. The answers to section 2 are recorded before the merge |
-| M1 | Media table and model | Migration (`id`, `disk`, `path`, `mime`, `size_bytes`, `width`, `height`, `alt`, `variants` jsonb, timestamps), model, factory | Phase 9 merged | Migration test. Factory test. `storage::fake` is not needed yet |
-| M2 | Upload resource | `admin/media` `index`, `store`, `update` (alt text). Disk setup under M1 and M9. Validation under section 6 | M1, and M1, M2, M9, M10 answered | Feature tests with a real PNG fixture on `storage::fake`: store, read back, reject a non-image, reject SVG, reject an oversize file, reject a missing alt. Confirm the file exists on the disk and the row matches it |
-| M3 | Variants | Queued job, crate, `variants` column | M2 and M3 answered | Job test on a real fixture: each width is produced, no upscaling, original still served when the job fails |
-| M4 | Media field | `media.rs`, the picker and upload widget, the foreign key, the `kinds()` line, the registry line | Phases 6 and 8 merged, and M2 | Unit tests. Feature test for `exists` on save. Schema drift test. A manual browser check of pick and upload |
-| M5 | Deletion | `destroy` under M7, post-commit file removal | M4 and M7 answered | Feature tests: refused while referenced, with the entries named. Unreferenced media is deleted with its files. A retry after a missing file succeeds |
-| M6 | Public rendering | `public_value` batch loading for pages, public page output | Phase 6 merged, and M4 | Public page feature test renders `url`, `alt`, `width` and `height`. Query-count check. `scripts/public-bundle-check.mjs` passes |
+| 9 | This document | The design and the owner decisions, answered in section 2 | Nothing | Review |
+| P1 | Media table and model | Migration (`id`, `disk`, `path`, `mime`, `size_bytes`, `width`, `height`, `alt`, `decorative`, `variants` jsonb, timestamps), model, factory | Phase 9 merged | Migration test. Factory test |
+| P2 | Upload resource | `admin/media` `index`, `store`, `update` (alt text and the decorative flag). Disk, size and validation from sections 4 to 6 | P1 | Feature tests with a real PNG fixture on `storage::fake`: store, read back, reject a non-image, reject SVG, reject an oversize file, accept a missing alt only with the decorative flag. Confirm the file exists on the disk and the row matches it |
+| P3 | Variants | Queued job, the image crate, the `variants` column | P2 | Job test on a real fixture: each width is produced, no upscaling, original still served when the job fails |
+| P4 | Media field | `media.rs`, the picker and upload widget, the foreign key with `on delete set null`, the `kinds()` line, the registry line | Phases 6 and 8 merged, and P2 | Unit tests. Feature test for `exists` on save. Schema drift test. A manual browser check of pick and upload |
+| P5 | Deletion | `destroy` under M7 (b): clear the references, then delete; post-commit file removal | P4 | Feature tests: the references are cleared, the admin view names the entries first, an unreferenced row is deleted with its files, and a retry after a missing file succeeds |
+| P6 | Public rendering | `public_value` batch loading for pages, public page output | Phase 6 merged, and P4 | Public page feature test renders `url`, `alt`, `width` and `height`. Query-count check. `scripts/public-bundle-check.mjs` passes |
 
-If M1 (b) or an S3 bucket is chosen, the build adds the `s3` feature in its own step. It is not part of M1.
+The `s3` feature is not part of P1. If a shared bucket is chosen for production (section 3), the build adds it in its own step.
 
 ## 12. Risks
 
