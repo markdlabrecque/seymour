@@ -115,9 +115,7 @@ mod tests {
 
     use super::*;
     use crate::content::AnyField;
-    use crate::content::fields::{
-        BooleanConfig, DateConfig, ReferenceConfig, RichTextConfig, SlugConfig, TextConfig,
-    };
+    use crate::content::fields::{BooleanConfig, DateConfig, ReferenceConfig, RichTextConfig, SlugConfig, TextConfig};
     use crate::models::{Article, Page};
 
     const GENERATED: &str = "resources/js/components/fields/schema.ts";
