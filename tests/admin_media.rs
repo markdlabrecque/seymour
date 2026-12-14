@@ -1,9 +1,12 @@
 //! Issue #32: editors upload images to the media library and edit their alt text.
 
 use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 
 use app::models::{Media, User};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader};
 use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::model::create;
@@ -17,6 +20,8 @@ use serde_json::Value;
 const SKY: &str = "tests/fixtures/sky.png";
 /// The same 64x36 pixels as a JPEG whose EXIF orientation shows it turned a quarter.
 const SKY_ON_ITS_SIDE: &str = "tests/fixtures/sky-rotated.jpg";
+/// A 2000x1125 photograph with a JFIF header and a colour profile, and no other metadata.
+const PHOTOGRAPH_WITH_A_PROFILE: &str = "tests/fixtures/sky-2000x1125.jpg";
 /// Exactly 40 million pixels, in a few kilobytes.
 const AT_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-8000x5000.png";
 /// One row of pixels more.
@@ -115,6 +120,94 @@ async fn a_photograph_turned_by_exif_is_measured_as_it_is_shown(app: Application
     let media = Media::query().first_or_fail().await?;
     assert_eq!(media.mime, "image/jpeg");
     assert_eq!((media.width, media.height), (36, 64));
+    Ok(())
+}
+
+/// The orientation a decoder reads from `bytes`, and the pixels it decodes before turning them.
+fn decoded(bytes: &[u8]) -> laravel::Result<(Orientation, DynamicImage)> {
+    let mut decoder = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()?
+        .into_decoder()?;
+    let orientation = decoder.orientation()?;
+    Ok((orientation, DynamicImage::from_decoder(decoder)?))
+}
+
+fn contains(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|window| window == text.as_bytes())
+}
+
+/// A phone writes where a photograph was taken into the file, and the public disk serves it to anyone
+/// with its URL. Each fixture carries a location and camera details in the places its
+/// format keeps them: EXIF, XMP, IPTC, comments, text chunks, and an image appended after the JPEG's end.
+#[laravel::test]
+async fn uploads_keep_no_location_or_camera_details_but_keep_their_turn(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    let everything = [
+        "Tofino",
+        "SERIAL-4417",
+        "SeymourPhone",
+        "2026:07:04",
+        "Taken at the cabin",
+    ];
+    for (fixture, size, turn, details) in [
+        (
+            "tests/fixtures/phone-gps-turned.jpg",
+            (36, 64),
+            Orientation::Rotate90,
+            &everything[..],
+        ),
+        (
+            "tests/fixtures/phone-gps-turned.png",
+            (36, 64),
+            Orientation::Rotate90,
+            &everything[..],
+        ),
+        (
+            "tests/fixtures/phone-gps-turned-400x225.webp",
+            (225, 400),
+            Orientation::Rotate90,
+            &everything[..4],
+        ),
+        (
+            "tests/fixtures/phone-gps.gif",
+            (64, 36),
+            Orientation::NoTransforms,
+            &["Tofino", "Taken at the cabin"][..],
+        ),
+    ] {
+        let original = fs::read(fixture)?;
+        for detail in details {
+            assert!(contains(&original, detail), "{fixture} should carry {detail}");
+        }
+
+        let response = upload(&app, Attachment::from_path(fixture), &[]).await?;
+
+        response.assert_created();
+        let media = Media::query().order_by(Media::id.desc()).first_or_fail().await?;
+        let stored = disk.get(&media.path).await?;
+        for detail in details {
+            assert!(!contains(&stored, detail), "{fixture} still carries {detail}");
+        }
+        assert_eq!(media.size_bytes, u64::try_from(stored.len())?, "{fixture}");
+        assert_eq!((media.width, media.height), size, "{fixture}");
+        let (stored_turn, stored_pixels) = decoded(&stored)?;
+        assert_eq!(stored_turn, turn, "{fixture}");
+        assert!(stored_pixels == decoded(&original)?.1, "{fixture} changed its pixels");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_photograph_with_only_a_colour_profile_is_stored_as_it_was(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+
+    upload(&app, Attachment::from_path(PHOTOGRAPH_WITH_A_PROFILE), &[])
+        .await?
+        .assert_created();
+
+    let media = Media::query().first_or_fail().await?;
+    disk.assert_contents(&media.path, fs::read(PHOTOGRAPH_WITH_A_PROFILE)?)
+        .await;
     Ok(())
 }
 

@@ -1,10 +1,12 @@
 //! The media library, as docs/design/media.md §4 to §6 describe it.
 
+use std::fs;
+use std::io::Cursor;
 use std::iter;
 use std::path::Path;
 
 use image::metadata::Orientation;
-use image::{ImageDecoder, ImageReader, ImageResult};
+use image::{ImageDecoder, ImageReader};
 use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, props};
@@ -18,6 +20,7 @@ use serde::Serialize;
 
 use crate::jobs::make_variants::MakeVariants;
 use crate::models::Media;
+use crate::support::image_metadata::without_metadata;
 
 const DISK: &str = "public";
 const DIRECTORY: &str = "media";
@@ -96,22 +99,26 @@ pub async fn index(request: Request) -> laravel::Result<Response> {
 
 pub async fn store(Valid(input): Valid<StoreMedia>) -> laravel::Result<(StatusCode, Json<MediaItem>)> {
     let upload = input.file.clone();
-    let size = task::spawn_blocking(move || displayed_size(upload.path())).await?;
+    let prepared = task::spawn_blocking(move || prepared(upload.path())).await?;
     // The `image` rule only reads the first bytes, so a damaged file gets this far...
-    let (Ok((width, height)), Some(mime)) = (size, input.file.content_type()) else {
+    let (Some(Prepared { width, height, bytes }), Some(mime), Some(extension)) =
+        (prepared, input.file.content_type(), input.file.extension())
+    else {
         invalid!(file => "The file field must be an image.");
     };
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         invalid!(file => "The image must be 40 million pixels or fewer.");
     }
 
-    let path = input.file.store(DIRECTORY).disk(DISK).await?;
+    let path = format!("{DIRECTORY}/{}.{extension}", laravel::str::random(40));
+    let size_bytes = u64::try_from(bytes.len())?;
+    storage::disk(DISK)?.put(&path, bytes).await?;
     let inserted = db::transaction(async |_| {
         create!(Media {
             disk: DISK,
             path: path.clone(),
             mime,
-            size_bytes: input.file.size(),
+            size_bytes,
             width,
             height,
             alt: input.alt.clone().filter(|_| !input.decorative),
@@ -179,16 +186,34 @@ pub async fn destroy(media: Media) -> laravel::Result<Redirect> {
     Ok(redirect!(index).with("status", "Image deleted."))
 }
 
-/// Width and height as a browser shows the image: its EXIF orientation can turn it a quarter.
-fn displayed_size(path: &Path) -> ImageResult<(u32, u32)> {
-    let mut decoder = ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
-    let orientation = decoder.orientation()?;
-    let (width, height) = decoder.dimensions();
+/// An upload as the public disk keeps it.
+struct Prepared {
+    /// As a browser shows the image: its EXIF orientation can turn it a quarter.
+    width: u32,
+    height: u32,
+    /// The file without the metadata a phone or an editor wrote into it, such as where it was taken.
+    bytes: Vec<u8>,
+}
 
-    Ok(match orientation {
+fn prepared(path: &Path) -> Option<Prepared> {
+    let original = fs::read(path).ok()?;
+    let mut decoder = ImageReader::new(Cursor::new(&original))
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let (width, height) = decoder.dimensions();
+    let (width, height) = match orientation {
         Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH => {
             (height, width)
         }
         _ => (width, height),
+    };
+
+    Some(Prepared {
+        width,
+        height,
+        bytes: without_metadata(&original, orientation)?,
     })
 }
