@@ -2,7 +2,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::admin;
+use crate::http::handlers::{admin, pages};
 use crate::models::User;
 
 pub struct HandleInertiaRequests;
@@ -13,11 +13,17 @@ impl inertia::Middleware for HandleInertiaRequests {
         let admin_nav = user.as_ref().map(|_| admin::nav());
         let user = user.map(|user| json!({ "name": user.name, "email": user.email }));
 
+        // The admin has its own navigation.
+        let is_admin = request.resembles("admin") || request.resembles("admin/*");
+
         Ok(props! {
             name => laravel::config().app.name.clone(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             auth => json!({ "user": user }),
             adminNav => admin_nav,
+            if !is_admin {
+                siteNav => inertia::lazy(pages::site_nav),
+            }
         })
     }
 
