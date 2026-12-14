@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, articles, sessions, welcome};
+use crate::http::handlers::{admin, articles, pages, sessions, welcome};
 use crate::models::{Article, Page};
 
 /// Top-level addresses the site uses itself, which a page served at `/{slug}` could never have.
@@ -52,5 +52,5 @@ pub fn routes(route: &mut Router) {
             admin::entry_publication::routes::<Page>(route);
         });
 
-    route.fallback(async || laravel::abort(404));
+    route.fallback(pages::show);
 }

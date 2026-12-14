@@ -58,6 +58,15 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
         serde_json::to_value(value)
     }
 
+    /// The value a public page receives, which is the column's own JSON unless a field formats it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the value can't be serialized.
+    fn public_value(&self, value: &Self::Value) -> serde_json::Result<Value> {
+        serde_json::to_value(value)
+    }
+
     /// Cleans the submitted value before the rules run, such as trimming or lowercasing.
     fn normalize(&self, _value: &mut Value) {}
 
@@ -139,6 +148,13 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     /// Fails when the value can't be serialized.
     fn admin_value(&self, entry: &M) -> serde_json::Result<Value>;
 
+    /// The field's value in `entry`, as a public page receives it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the value can't be serialized.
+    fn public_value(&self, entry: &M) -> serde_json::Result<Value>;
+
     /// Decodes and checks the value, returning it bound to the field's column.
     ///
     /// # Errors
@@ -197,6 +213,10 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for F {
 
     fn admin_value(&self, entry: &M) -> serde_json::Result<Value> {
         Field::admin_value(self, self.column().get(entry))
+    }
+
+    fn public_value(&self, entry: &M) -> serde_json::Result<Value> {
+        Field::public_value(self, self.column().get(entry))
     }
 
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Box<dyn Assignment<M>>, FieldError> {

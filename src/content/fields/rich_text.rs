@@ -66,6 +66,10 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
         RichTextConfig {}
     }
 
+    fn public_value(&self, value: &V) -> serde_json::Result<Value> {
+        Ok(Value::String(value.to_html()))
+    }
+
     fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {
         Vec::new()
     }
@@ -90,11 +94,18 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
 )]
 pub trait RichTextColumn: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static {
     fn is_blank(&self) -> bool;
+
+    /// The document as HTML that is safe to put on a page: every value in it is escaped.
+    fn to_html(&self) -> String;
 }
 
 impl RichTextColumn for RichText {
     fn is_blank(&self) -> bool {
         Self::is_blank(self)
+    }
+
+    fn to_html(&self) -> String {
+        Self::to_html(self)
     }
 }
 

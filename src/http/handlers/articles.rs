@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::content::Status;
+use crate::content::Publishable;
 use crate::models::Article;
 
 #[derive(Serialize)]
@@ -15,8 +15,7 @@ struct Summary {
 }
 
 pub async fn index() -> laravel::Result<Page> {
-    let articles: Vec<Summary> = Article::query()
-        .filter(Article::status.eq(Status::Published))
+    let articles: Vec<Summary> = Article::published()
         .order_by(Article::published_at.desc())
         .order_by(Article::id.desc())
         .get()
@@ -33,8 +32,7 @@ pub async fn index() -> laravel::Result<Page> {
 }
 
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
-    let article = Article::query()
-        .filter(Article::status.eq(Status::Published))
+    let article = Article::published()
         .filter(Article::slug.eq(slug))
         .first_or_fail()
         .await?;
