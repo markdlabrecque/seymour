@@ -75,7 +75,7 @@ The `store` flow:
 
 1. `Valid<StoreMedia>` checks the file and the alt text (section 6). Nothing is written before it passes.
 2. Read the width and height (M10 a).
-3. `file.store("media").disk("public")` writes the original under a random name. Its extension comes from `extension()`, after the `image` rule has passed.
+3. Write the upload to the `public` disk under a random name, without its metadata (see the list below). Its extension comes from `extension()`, after the `image` rule has passed.
 4. Insert the media row in a transaction.
 5. If the insert fails, `storage::delete` removes the stored file, so a failed request leaves no orphan.
 6. Queue the variants (section 7).
@@ -90,6 +90,11 @@ The picker and the field widget post to this route with `fetch`, and read the JS
 - `index` returns the whole library, newest first, without pages. It answers JSON to a request that asks for JSON, and the Media page to any other.
 - `PATCH` returns the updated media as JSON. A field it leaves out keeps its value.
 - Step 6 (phase P3) queues the job after the row is committed. If queueing fails, the upload still succeeds and the failure is logged.
+- The stored file carries no metadata (`src/support/image_metadata.rs`), because the `public` disk serves it to anyone with its URL, and a phone writes where a photograph was taken into it. JPEG, PNG, WebP and GIF files keep only the parts that change how the image is shown: the pixels, the colour profile, transparency, animation and, in PNG, the pixel density. EXIF, XMP, IPTC, comments and text chunks go, and so does any part not on that list. BMP has no metadata.
+- An EXIF orientation survives as a new EXIF block that holds the orientation alone, so the browser and the variants job still turn the image. The pixels are copied, not encoded again, and a file with nothing to remove is stored byte for byte. `size_bytes` is the stored file's size.
+- A JPEG loses what follows its end, where phones append further images (a depth map, or the gain map of an HDR photograph) that carry their own EXIF. Those photographs show as standard range.
+- A file whose structure is too damaged to find its metadata is refused with the `image` rule's message. One cut off partway is stored with what arrived, as before.
+- Media uploaded before this change keeps its metadata.
 
 Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
 
