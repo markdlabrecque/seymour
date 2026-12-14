@@ -148,7 +148,7 @@ async fn three_articles_references_resolve_in_one_query(_app: Application) -> la
     let log = Arc::clone(&queries);
     db::listen(move |query| {
         if let Ok(mut log) = log.lock() {
-            log.push(query.sql.to_string());
+            log.push(query.sql.clone());
         }
     });
 
@@ -163,7 +163,7 @@ async fn three_articles_references_resolve_in_one_query(_app: Application) -> la
             Some("/articles/third-target".to_owned()),
         ]
     );
-    let queries = queries.lock().map(|log| log.clone()).unwrap_or_default();
+    let queries = queries.lock().map_or_default(|log| log.clone());
     assert_eq!(queries.len(), 1, "{queries:#?}");
     Ok(())
 }
