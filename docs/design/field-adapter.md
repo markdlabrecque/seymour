@@ -242,7 +242,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true | the string |
 | `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
 | `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
-| `Date` (later) | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
+| `Date` | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
 
@@ -584,6 +584,11 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **The route walk skips names that can't be slugs.** The framework registers `/_workflow/resume`, so `reserved_slugs_cover_every_top_level_route` checks only slug-shaped first segments. Its third check, that every `RESERVED` entry is slug-shaped, is a test of its own.
 - **`show_in_nav` is a `#[default]` column**, so factories and `create!` can leave it out. `Boolean` has no `.initial(..)`: it starts as `false`.
 - **One existing test changed.** `tests/sessions.rs` lists the whole admin nav, which now includes Pages.
+
+### What Phase 7 built differently
+
+- **The article page changed.** Article's `updated_on` is its first optional date, so `articles::show` sends an `updatedOn` prop beside `bodyHtml` (4.7 expected no change to this handler). The index doesn't send it.
+- **An emptied date** reaches the server as `null` from the widget, or `""` from other clients. `Date::optional` stores both as no date.
 
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 

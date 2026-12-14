@@ -115,7 +115,7 @@ mod tests {
 
     use super::*;
     use crate::content::AnyField;
-    use crate::content::fields::{BooleanConfig, RichTextConfig, SlugConfig, TextConfig};
+    use crate::content::fields::{BooleanConfig, DateConfig, RichTextConfig, SlugConfig, TextConfig};
     use crate::models::{Article, Page};
 
     const GENERATED: &str = "resources/js/components/fields/schema.ts";
@@ -134,6 +134,7 @@ mod tests {
             kind::<SlugConfig>(config),
             kind::<RichTextConfig>(config),
             kind::<BooleanConfig>(config),
+            kind::<DateConfig>(config),
         ]
     }
 
@@ -210,7 +211,8 @@ mod tests {
             [
                 ("title", "text", true),
                 ("slug", "slug", true),
-                ("body", "richText", true)
+                ("body", "richText", true),
+                ("updated_on", "date", false)
             ]
         );
         assert_eq!(schema[0].initial, json!(""));

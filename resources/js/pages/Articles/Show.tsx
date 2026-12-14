@@ -8,9 +8,10 @@ interface Props {
         publishedAt: string | null;
     };
     bodyHtml: string;
+    updatedOn: string | null;
 }
 
-export default function Show({ article, bodyHtml }: Props) {
+export default function Show({ article, bodyHtml, updatedOn }: Props) {
     return (
         <SiteLayout>
             <article>
@@ -19,6 +20,11 @@ export default function Show({ article, bodyHtml }: Props) {
                     {article.publishedAt && (
                         <p className="mt-2 text-sm text-zinc-500">
                             <time dateTime={article.publishedAt}>{formatDate(article.publishedAt)}</time>
+                        </p>
+                    )}
+                    {updatedOn && (
+                        <p className="mt-1 text-sm text-zinc-500">
+                            Updated <time dateTime={updatedOn}>{formatDate(updatedOn)}</time>
                         </p>
                     )}
                 </header>
