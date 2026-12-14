@@ -63,6 +63,13 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
         };
     }, [config.optionsUrl, config.excludedId, open, search]);
 
+    const activeId = open && options?.[active] ? `${name}-option-${options[active].id}` : undefined;
+
+    // Focus stays on the input, so the list doesn't scroll to the highlighted option by itself.
+    useEffect(() => {
+        if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+    }, [activeId]);
+
     function close() {
         setOpen(false);
         setSearch(null);
@@ -96,7 +103,6 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
     const listId = `${name}-options`;
     const hintId = `${name}-hint`;
     const shown = search ?? (selectedId === null ? '' : (selected?.title ?? `Entry ${selectedId}`));
-    const activeOption = open ? options?.[active] : undefined;
 
     return (
         <div>
@@ -112,7 +118,7 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                         aria-expanded={open}
                         aria-controls={listId}
                         aria-autocomplete="list"
-                        aria-activedescendant={activeOption ? `${name}-option-${activeOption.id}` : undefined}
+                        aria-activedescendant={activeId}
                         aria-invalid={error ? true : undefined}
                         aria-describedby={[error ? errorId(name) : '', hintId].join(' ').trim()}
                         autoComplete="off"
@@ -134,6 +140,8 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                         role="listbox"
                         aria-label={label}
                         hidden={!open || !options?.length}
+                        // Keeps focus in the input, whose blur would close the list before a click or scroll.
+                        onMouseDown={(event) => event.preventDefault()}
                         className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border border-zinc-300 bg-white py-1 shadow-lg"
                     >
                         {options?.map((option, index) => (
@@ -147,8 +155,6 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                                 role="option"
                                 tabIndex={-1}
                                 aria-selected={option.id === selectedId}
-                                // Keeps focus in the input, whose blur would close the list before the click.
-                                onMouseDown={(event) => event.preventDefault()}
                                 onMouseEnter={() => setActive(index)}
                                 onClick={() => pick(option)}
                                 className={`cursor-pointer px-3 py-2 ${index === active ? 'bg-zinc-100' : ''} ${option.id === selectedId ? 'font-medium' : ''}`}
