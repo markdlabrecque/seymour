@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
-use image::codecs::webp::WebPEncoder;
+use image::codecs::png::{PngDecoder, PngEncoder};
+use image::codecs::webp::{WebPDecoder, WebPEncoder};
 use image::imageops::FilterType;
 use image::{ColorType, DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat, ImageReader, ImageResult};
 use laravel::db::Json;
@@ -44,7 +44,8 @@ impl MakeVariants {
 
 async fn write_copies(media: Media) -> laravel::Result<()> {
     let widths: Vec<u32> = WIDTHS.into_iter().filter(|&width| width < media.width).collect();
-    // Resizing would drop a GIF's animation.
+    // Resizing would drop a GIF's animation. `resized` turns away animated PNG and WebP files,
+    // which only their contents tell apart from still ones.
     if media.mime == "image/gif" || widths.is_empty() {
         return Ok(());
     }
@@ -88,8 +89,21 @@ fn variant_path(original: &str, width: u32) -> String {
     }
 }
 
+/// Whether a PNG or WebP holds an animation, of which a resized copy would keep only one frame.
+fn is_animated(original: &[u8]) -> ImageResult<bool> {
+    match image::guess_format(original)? {
+        ImageFormat::Png => PngDecoder::new(Cursor::new(original))?.is_apng(),
+        ImageFormat::WebP => Ok(WebPDecoder::new(Cursor::new(original))?.has_animation()),
+        _ => Ok(false),
+    }
+}
+
 /// A copy of `original` at each of `widths`, in its own format and turned as a browser shows it.
+/// An animation gets none.
 fn resized(original: &[u8], widths: &[u32]) -> ImageResult<Vec<(u32, Vec<u8>)>> {
+    if is_animated(original)? {
+        return Ok(Vec::new());
+    }
     let reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
     let format = reader.format();
     let mut decoder = reader.into_decoder()?;

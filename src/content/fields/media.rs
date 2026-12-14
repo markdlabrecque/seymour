@@ -1,4 +1,8 @@
+use std::collections::HashMap;
+
+use laravel::db::col;
 use laravel::model::{Column, Model};
+use laravel::storage;
 use laravel::validation::{DatabaseRules, Rule};
 use serde::Serialize;
 use serde_json::Value;
@@ -64,7 +68,8 @@ impl<M: ContentType> Field<M> for MediaField<M> {
         }
     }
 
-    /// Nothing: a public page needs the media row, which one field's value doesn't hold.
+    /// Nothing: a public page needs the media row, which one field's value doesn't hold. Public
+    /// handlers call [`public_images`] instead.
     fn public_value(&self, _value: &Option<u64>) -> serde_json::Result<Value> {
         Ok(Value::Null)
     }
@@ -76,6 +81,73 @@ impl<M: ContentType> Field<M> for MediaField<M> {
     fn decode(&self, value: Value) -> Result<Option<u64>, FieldError> {
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
     }
+}
+
+/// An image as a public page shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PublicImage {
+    /// The original file.
+    pub url: String,
+    /// Empty for a decorative image, and for one an editor gave no alt text.
+    pub alt: String,
+    pub width: u32,
+    pub height: u32,
+    /// The resized copies and the original, each with its width. `None` when there are no copies.
+    pub srcset: Option<String>,
+}
+
+impl PublicImage {
+    async fn of(media: &Media) -> laravel::Result<Self> {
+        let disk = storage::disk(&media.disk)?;
+        let url = disk.url(&media.path).await?;
+
+        let mut candidates = Vec::new();
+        for (width, path) in &media.variants.0 {
+            candidates.push(format!("{} {width}w", disk.url(path).await?));
+        }
+        let srcset = (!candidates.is_empty()).then(|| {
+            // A browser ignores `src` beside width descriptors, so the original has to be listed.
+            candidates.push(format!("{url} {}w", media.width));
+            candidates.join(", ")
+        });
+
+        Ok(Self {
+            url,
+            alt: media.alt.clone().filter(|_| !media.decorative).unwrap_or_default(),
+            width: media.width,
+            height: media.height,
+            srcset,
+        })
+    }
+}
+
+/// The image for each entry's media in `column`, in the entries' order, with one query for the
+/// whole slice.
+///
+/// # Errors
+///
+/// Fails when the query for the media or a file's URL fails.
+pub async fn public_images<M: Model>(
+    entries: &[M],
+    column: Column<M, Option<u64>>,
+) -> laravel::Result<Vec<Option<PublicImage>>> {
+    let ids: Vec<u64> = entries.iter().filter_map(|entry| *column.get(entry)).collect();
+
+    let mut images = HashMap::new();
+    if !ids.is_empty() {
+        for media in Media::query()
+            .filter(col(Media::META.key.name()).is_in(ids))
+            .get()
+            .await?
+        {
+            images.insert(media.id, PublicImage::of(&media).await?);
+        }
+    }
+
+    Ok(entries
+        .iter()
+        .map(|entry| column.get(entry).and_then(|id| images.get(&id).cloned()))
+        .collect())
 }
 
 #[cfg(test)]
@@ -102,7 +174,7 @@ mod tests {
         }
     }
 
-    // Issue #35: public pages get nothing until they load the media row (phase P6), not a bare id.
+    // Issue #35: a public page gets an image from the media row or nothing, never a bare id.
     #[test]
     fn the_public_value_never_holds_the_id() -> serde_json::Result<()> {
         assert_eq!(Field::<Article>::public_value(&image(), &Some(7))?, Value::Null);

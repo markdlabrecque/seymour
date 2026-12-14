@@ -1,6 +1,6 @@
 # Design: media uploads
 
-Status: phases P1 (the media table and model), P2 (the upload resource and the Media page), P3 (the variants), P4 (the Media field, as the article's Image) and P5 (deletion) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
+Status: phases P1 (the media table and model), P2 (the upload resource and the Media page), P3 (the variants), P4 (the Media field, as the article's Image), P5 (deletion) and P6 (the image on the article page) of section 11 are built; the rest is not. Phase 9 of [field-adapter.md](field-adapter.md) section 10. It plugs into the `Media` row of section 4.4.
 
 The owner answered all ten decisions in section 2. Application code starts only after this design merges.
 
@@ -107,7 +107,7 @@ The public value never includes the client name.
 
 ## 7. Image variants
 
-Under M3 (b), the upload stores the original, and a queued job then writes one file per width in M4, keeping the aspect ratio and never upscaling. Until srcset is decided, the public value still serves the original, so the variant files are stored and no page serves them yet.
+Under M3 (b), the upload stores the original, and a queued job then writes one file per width in M4, keeping the aspect ratio and never upscaling. The public value's `url` is the original, and its `srcset` names the variants (section 8).
 
 - Variant files sit beside the original: `media/{name}-{width}.{ext}`. The format is unchanged. Format conversion is out of scope.
 - The media row keeps the variant paths in a `variants` jsonb column, keyed by width.
@@ -118,7 +118,7 @@ Under M3 (b), the upload stores the original, and a queued job then writes one f
 As built (phase P3), in `src/jobs/make_variants.rs`:
 
 - A width is made only when it is below the original's displayed width, so a narrow image has fewer variants or none.
-- GIFs get no variants, because resizing drops animation. An animated PNG or WebP does get variants, and they are still images of its first frame. Phase P6 has to decide what `srcset` does with those.
+- Animated images get no variants, because resizing drops animation: every GIF, and a PNG or WebP that holds an animation (from phase P6). Their pages serve the original alone.
 - The job turns each variant as the original's EXIF orientation asks and writes no EXIF. It keeps the original's colour profile.
 - JPEG variants are saved at quality 85. WebP variants are lossless, the only WebP encoding the `image` crate has, so one made from a lossy original can be large for its width.
 - A job that fails keeps no variant files and leaves `variants` empty. It is not retried.
@@ -130,12 +130,18 @@ Under M3 (a), there are no variants and no crate for them. Under M3 (c), the sam
 ## 8. Public URLs
 
 - The public `url` is `disk.url(path)` on the `public` disk. That gives `/storage/media/...` on this host. With S3 it uses `AWS_URL`, so a CDN can serve it.
-- The public value is `{ url, alt, width, height }`, as section 4.4 says. Its `url` is the original, because variants are not in that shape. Serving `srcset` later would change the public value, and that change would need its own decision.
+- The public value is `{ url, alt, width, height }`, as section 4.4 says, plus `srcset`. Its `url` is the original. Serving `srcset` was decided when the build was planned.
 - Public pages batch-load media, as phase 8 batch-loads references, so a page with many images makes no query per image.
 - Page slugs cannot shadow `/storage/...` because `storage` is already in `RESERVED`.
 - Cache headers are out of scope here.
 
 Under M1 (b), `url` becomes `temporary_url(path, ..)`, which is signed and expires. Public pages would then re-sign on every render.
+
+As built (phase P6), in `src/content/fields/media.rs`:
+
+- `public_images` loads the media for a slice of entries in one query, as `published_targets` does for references. The article page is the only page that uses it; the article list shows no images.
+- `srcset` lists each variant with its width, then the original with its own, because a browser ignores `src` beside width descriptors. It is `null` when there are no variants.
+- `alt` is empty for a decorative image, and for one with no alt text.
 
 ## 9. Deletion
 
@@ -179,7 +185,7 @@ As built (phase P4):
 
 - The field type is `MediaField`, and Article has one, the optional Image. Pages have none.
 - The picker reads the whole library from `GET /admin/media`, which needs no new route or lazy prop. The edit form reads it too when the article has an image, to show it.
-- `public_value` is `null` for now. Phase P6 reads the media row.
+- `public_value` is `null`. The public handler reads the media row with `public_images` (section 8).
 - The widget and the Media page share the upload fields (`resources/js/components/admin/MediaUpload.tsx`).
 
 The Media field needs two earlier phases: `Field::public_value` from phase 6, and the picker and options pattern from phase 8.

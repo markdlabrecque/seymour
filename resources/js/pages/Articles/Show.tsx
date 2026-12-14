@@ -12,9 +12,13 @@ interface Props {
     bodyHtml: string;
     updatedOn: string | null;
     relatedArticle: { title: string; url: string } | null;
+    image: { url: string; alt: string; width: number; height: number; srcset: string | null } | null;
 }
 
-export default function Show({ article, bodyHtml, updatedOn, relatedArticle }: Props) {
+// How wide `SiteLayout`'s column draws an image, so the browser can pick from the `srcset`.
+const imageSizes = '(min-width: 42rem) 39rem, (min-width: 40rem) calc(100vw - 3rem), calc(100vw - 2rem)';
+
+export default function Show({ article, bodyHtml, updatedOn, relatedArticle, image }: Props) {
     return (
         <SiteLayout>
             <article>
@@ -31,6 +35,17 @@ export default function Show({ article, bodyHtml, updatedOn, relatedArticle }: P
                         </p>
                     )}
                 </header>
+                {image && (
+                    <img
+                        src={image.url}
+                        srcSet={image.srcset ?? undefined}
+                        sizes={image.srcset ? imageSizes : undefined}
+                        alt={image.alt}
+                        width={image.width}
+                        height={image.height}
+                        className="mt-8 h-auto max-w-full rounded-lg"
+                    />
+                )}
                 {/* The server renders this from the typed RichText tree and escapes every value. */}
                 <div className="prose-body mt-8" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
                 {relatedArticle && (
