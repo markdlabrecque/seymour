@@ -30,7 +30,8 @@ impl MakeVariants {
     /// # Errors
     ///
     /// When the original can't be read or decoded, or a copy or the row can't be written. No copy
-    /// is kept, and pages go on using the original.
+    /// is kept, and pages go on using the original. Media deleted while the job runs keeps no copy
+    /// either, without an error.
     pub async fn handle(self) -> laravel::Result<()> {
         let (id, path) = (self.media.id, self.media.path.clone());
         let written = write_copies(self.media).await;
@@ -41,7 +42,7 @@ impl MakeVariants {
     }
 }
 
-async fn write_copies(mut media: Media) -> laravel::Result<()> {
+async fn write_copies(media: Media) -> laravel::Result<()> {
     let widths: Vec<u32> = WIDTHS.into_iter().filter(|&width| width < media.width).collect();
     // Resizing would drop a GIF's animation.
     if media.mime == "image/gif" || widths.is_empty() {
@@ -60,14 +61,15 @@ async fn write_copies(mut media: Media) -> laravel::Result<()> {
         for (width, bytes) in copies {
             disk.put(&variants[&width], bytes).await?;
         }
-        update!(media {
+        update!(Media::query().filter(Media::id.eq(media.id)) {
             variants: Json(variants.clone())
         })
         .await
     }
     .await;
 
-    if saved.is_err() {
+    // The media can be deleted while its copies are made, which leaves no row to record them.
+    if !matches!(saved, Ok(1..)) {
         // No row names these files, so nothing else would ever remove them.
         for path in variants.values() {
             if let Err(error) = disk.delete(path).await {
@@ -75,7 +77,7 @@ async fn write_copies(mut media: Media) -> laravel::Result<()> {
             }
         }
     }
-    saved
+    saved.map(|_| ())
 }
 
 /// `media/name.jpg` at 320 pixels wide is `media/name-320.jpg`.

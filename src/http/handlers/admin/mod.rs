@@ -8,6 +8,7 @@ pub mod entries;
 pub mod entry_options;
 pub mod entry_publication;
 pub mod media;
+pub mod media_entries;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]

@@ -1,5 +1,5 @@
-import { router, useHttp } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { Link, router, useHttp } from '@inertiajs/react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import {
     AltFields,
@@ -122,8 +122,124 @@ function MediaCard({ item }: { item: MediaItem }) {
                         {outcome === 'saved' && 'Saved.'}
                         {outcome === 'failed' && <span className="text-red-700">Not saved. Try again.</span>}
                     </output>
+                    <DeleteImage item={item} />
                 </div>
             </form>
         </li>
+    );
+}
+
+/** An entry that shows an image, as `GET /admin/media/{id}/entries` sends it. */
+interface MediaEntry {
+    label: string;
+    title: string;
+    editUrl: string;
+}
+
+/** A button that names the entries losing the image, then deletes it once confirmed. */
+function DeleteImage({ item }: { item: MediaItem }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const usage = useHttp<Record<string, never>, MediaEntry[]>({});
+    const [entries, setEntries] = useState<MediaEntry[] | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const url = `/admin/media/${item.id}`;
+    const headingId = `media-${item.id}-delete`;
+
+    function open() {
+        setEntries(null);
+        setFailure(null);
+        dialog.current?.showModal();
+
+        const failed = () => setFailure('Could not check which entries use this image. Close this and try again.');
+        usage
+            .get(`${url}/entries`, {
+                onSuccess: setEntries,
+                onHttpException: failed,
+                onNetworkError: failed,
+            })
+            // The callbacks above already show what went wrong.
+            .catch(() => {});
+    }
+
+    function destroy() {
+        setFailure(null);
+        const failed = () => {
+            setFailure('The image was not deleted. Reload the page and try again.');
+            // Keeps Inertia from covering the page with the error response.
+            return false;
+        };
+
+        router.delete(url, {
+            onStart: () => setDeleting(true),
+            onFinish: () => setDeleting(false),
+            onHttpException: failed,
+            onNetworkError: failed,
+        });
+    }
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={open}
+                aria-label={`Delete ${mediaDescription(item)}`}
+                className="ml-auto rounded-md px-2 py-2 text-sm font-medium text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+                Delete
+            </button>
+            <dialog
+                ref={dialog}
+                aria-labelledby={headingId}
+                className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-zinc-200 bg-white p-5 text-zinc-900 shadow-xl backdrop:bg-zinc-900/40"
+            >
+                <h2 id={headingId} className="text-lg font-semibold">
+                    Delete this image?
+                </h2>
+                <img
+                    src={item.url}
+                    alt={mediaDescription(item)}
+                    loading="lazy"
+                    className="mt-3 max-h-32 rounded-md bg-zinc-100"
+                />
+                <div aria-live="polite" className="mt-3 text-sm">
+                    {entries === null && !failure && <p className="text-zinc-600">Checking which entries use it…</p>}
+                    {entries?.length === 0 && <p>No entry uses it. The file is removed for good.</p>}
+                    {entries !== null && entries.length > 0 && (
+                        <>
+                            <p>These entries lose the image. Everything else in them stays.</p>
+                            <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+                                {entries.map((entry) => (
+                                    <li key={entry.editUrl} className="break-words">
+                                        {entry.label}:{' '}
+                                        <Link href={entry.editUrl} className="underline">
+                                            {entry.title}
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
+                    {failure && <p className="mt-2 text-red-700">{failure}</p>}
+                </div>
+                <div className="mt-5 flex justify-end gap-3">
+                    <button
+                        type="button"
+                        onClick={() => dialog.current?.close()}
+                        className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={destroy}
+                        disabled={entries === null || deleting}
+                        className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-60"
+                    >
+                        {deleting ? 'Deleting…' : 'Delete image'}
+                    </button>
+                </div>
+            </dialog>
+        </>
     );
 }

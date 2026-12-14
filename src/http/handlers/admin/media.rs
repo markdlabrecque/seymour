@@ -1,5 +1,6 @@
 //! The media library, as docs/design/media.md §4 to §6 describe it.
 
+use std::iter;
 use std::path::Path;
 
 use image::metadata::Orientation;
@@ -153,6 +154,29 @@ pub async fn update(mut media: Media, Valid(input): Valid<UpdateMedia>) -> larav
     .await?;
 
     Ok(Json(MediaItem::of(media).await?))
+}
+
+/// Deletes the media and its files. The foreign keys of the columns that name it set them to `null`.
+pub async fn destroy(media: Media) -> laravel::Result<Redirect> {
+    let disk = storage::disk(&media.disk)?;
+    let deleted = db::transaction(async |_| {
+        // Locked so that a resize job can't record copies after their paths are read here.
+        let media = Media::query().lock_for_update().find_or_fail(media.id).await?;
+        let deleted = media.clone();
+        media.delete().await?;
+        Ok(deleted)
+    })
+    .await?;
+
+    // Only after the commit, so that a rolled back delete keeps its files. A missing file counts
+    // as deleted.
+    for path in iter::once(&deleted.path).chain(deleted.variants.0.values()) {
+        if let Err(error) = disk.delete(path).await {
+            tracing::error!(path, %error, "could not delete a file of deleted media");
+        }
+    }
+
+    Ok(redirect!(index).with("status", "Image deleted."))
 }
 
 /// Width and height as a browser shows the image: its EXIF orientation can turn it a quarter.
