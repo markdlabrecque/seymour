@@ -1,9 +1,9 @@
 use laravel::db::Builder;
 use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 
-use crate::content::fields::{RichTextField, Slug, Text};
+use crate::content::fields::{Date, RichTextField, Slug, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
 use crate::support::RichText;
 
@@ -17,6 +17,9 @@ pub struct Article {
     pub status: Status,
     /// When the article was first published. Unpublishing keeps it, so the slug stays locked.
     pub published_at: Option<Timestamp>,
+    /// The day an editor says the article was last revised, shown to readers. It is theirs to set,
+    /// unlike `updated_at`, which moves on every save.
+    pub updated_on: Option<civil::Date>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -42,6 +45,7 @@ impl ContentType for Article {
                     .locked_hint("Locked: this article has been published, so its address may already be shared."),
             )
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
+            .add(Date::optional(Self::updated_on, "Updated"))
     }
 
     fn query() -> Builder<Self> {

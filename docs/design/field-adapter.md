@@ -242,7 +242,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true | the string |
 | `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
 | `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
-| `Date` (later) | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
+| `Date` | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
 
@@ -593,6 +593,11 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 - **`public_values` includes every field.** Page's props carry `show_in_nav`, which `Pages/Show` ignores. A type with a field visitors shouldn't see can't use the helper as it is.
 - **Article's public handlers query `Article::published()`.** Their props don't change.
 - **The slug message's example is a `Slug::example(..)` option.** Without it the message names no example.
+
+### What Phase 7 built differently
+
+- **The article page changed.** Article's `updated_on` is its first optional date, so `articles::show` sends an `updatedOn` prop beside `bodyHtml` (4.7 expected no change to this handler). The index doesn't send it.
+- **An emptied date** reaches the server as `null` from the widget, or `""` from other clients. `Date::optional` stores both as no date.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 

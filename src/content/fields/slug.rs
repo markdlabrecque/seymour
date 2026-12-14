@@ -284,6 +284,7 @@ mod tests {
             body: RichText::paragraph("Hi"),
             status: Status::Draft,
             published_at,
+            updated_on: None,
             created_at: Timestamp::UNIX_EPOCH,
             updated_at: Timestamp::UNIX_EPOCH,
             __connection: __Connection::default(),

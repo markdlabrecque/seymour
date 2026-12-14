@@ -1,9 +1,11 @@
 mod boolean;
+mod date;
 mod rich_text;
 mod slug;
 mod text;
 
 pub use self::boolean::{Boolean, BooleanConfig};
+pub use self::date::{Date, DateColumn, DateConfig, OptionalDate, RequiredDate};
 pub use self::rich_text::{RichTextColumn, RichTextConfig, RichTextField};
 pub use self::slug::{Slug, SlugColumn, SlugConfig, is_slug};
 pub use self::text::{OptionalText, RequiredText, Text, TextColumn, TextConfig};

@@ -41,6 +41,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         "Articles/Show",
         props! {
             bodyHtml => article.body.to_html(),
+            updatedOn => article.updated_on,
             article => Summary {
                 title: article.title,
                 slug: article.slug,

@@ -194,7 +194,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .assert_inertia()
         .component("Admin/Entries/Create")
         .equals("schemaVersion", 1)
-        .has_count("fields", 3)
+        .has_count("fields", 4)
         .equals("fields.0.name", "title")
         .equals("fields.0.kind", "text")
         .equals("fields.0.config.maxLength", 255)
@@ -208,6 +208,8 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
             "fields.2.initial",
             json!({ "type": "doc", "content": [{ "type": "paragraph" }] }),
         )
+        .equals("fields.3.name", "updated_on")
+        .equals("fields.3.kind", "date")
         .missing("entry");
 
     app.get(format!("/admin/articles/{}/edit", published.id))
@@ -227,5 +229,48 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .await
         .assert_inertia()
         .equals("fields.1.config.locked", false);
+    Ok(())
+}
+
+// Phase 7 ticket: save, change and clear the date in the admin, and the article page shows it.
+#[laravel::test]
+async fn editors_can_set_change_and_clear_the_updated_date(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let article = create!(Article::factory().published() { slug: "dated" }).await?;
+
+    // The widget clears with null; other clients may send "".
+    for (submitted, shown) in [
+        (json!("2026-12-13"), json!("2026-12-13")),
+        (json!("2026-12-20"), json!("2026-12-20")),
+        (Value::Null, Value::Null),
+        (json!("2026-12-21"), json!("2026-12-21")),
+        (json!(""), Value::Null),
+    ] {
+        app.put(format!("/admin/articles/{}", article.id))
+            .acting_as(&user)
+            .json(json!({ "title": "Dated", "slug": "dated", "body": paragraph("Text."), "updated_on": submitted }))
+            .await
+            .assert_redirect();
+
+        app.get("/articles/dated")
+            .await
+            .assert_inertia()
+            .equals("updatedOn", shown);
+    }
+    Ok(())
+}
+
+// Phase 7 ticket: 2026-13-01 is rejected at the field.
+#[laravel::test]
+async fn an_impossible_updated_date_is_rejected(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(json!({ "title": "Bad", "slug": "bad", "body": paragraph("x"), "updated_on": "2026-13-01" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["updated_on"]);
+    app.assert_database_missing("articles", json!({ "slug": "bad" })).await;
     Ok(())
 }

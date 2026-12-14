@@ -11,13 +11,16 @@ export type RichTextConfig = Record<symbol, never>;
 
 export type BooleanConfig = Record<symbol, never>;
 
+export type DateConfig = Record<symbol, never>;
+
 export type FieldSchemaOf<C> = { name: string, label: string, required: boolean, initial: unknown, config: C, };
 
 export type FieldSchema =
     | (FieldSchemaOf<TextConfig> & { kind: 'text' })
     | (FieldSchemaOf<SlugConfig> & { kind: 'slug' })
     | (FieldSchemaOf<RichTextConfig> & { kind: 'richText' })
-    | (FieldSchemaOf<BooleanConfig> & { kind: 'boolean' });
+    | (FieldSchemaOf<BooleanConfig> & { kind: 'boolean' })
+    | (FieldSchemaOf<DateConfig> & { kind: 'date' });
 
 export type PublicationStatus = 'draft' | 'published';
 
