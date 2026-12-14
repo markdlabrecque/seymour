@@ -138,6 +138,7 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                         // A native select or datalist can't show matches fetched as the editor types.
                         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
                         role="listbox"
+                        tabIndex={-1}
                         aria-label={label}
                         hidden={!open || !options?.length}
                         // Keeps focus in the input, whose blur would close the list before a click or scroll.
