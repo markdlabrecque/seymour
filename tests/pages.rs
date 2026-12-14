@@ -67,7 +67,8 @@ async fn paths_that_cannot_name_a_page_are_not_looked_up(app: Application) -> la
     }
 
     app.get("/about").await.assert_ok();
-    assert_eq!(looked_up(), 1);
+    // The page itself, then the header's links.
+    assert_eq!(looked_up(), 2);
     Ok(())
 }
 

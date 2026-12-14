@@ -10,6 +10,11 @@ export interface AdminNavLink {
     href: string;
 }
 
+export interface SiteNavLink {
+    label: string;
+    href: string;
+}
+
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
@@ -18,6 +23,8 @@ declare module '@inertiajs/core' {
             auth: { user: SharedUser | null };
             /** One link per content type, for signed-in editors. */
             adminNav: AdminNavLink[] | null;
+            /** Pages for the public header; absent on admin pages, null on a missed address. */
+            siteNav?: SiteNavLink[] | null;
         };
     }
 }
