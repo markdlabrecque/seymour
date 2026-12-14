@@ -585,14 +585,14 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **`show_in_nav` is a `#[default]` column**, so factories and `create!` can leave it out. `Boolean` has no `.initial(..)`: it starts as `false`.
 - **One existing test changed.** `tests/sessions.rs` lists the whole admin nav, which now includes Pages.
 
+If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
+
 ### What Phase 6 built differently
 
 - **`public_value` returns a `Result`**, as `admin_value` does, and so does `Fields::public_values`.
 - **`public_values` includes every field.** Page's props carry `show_in_nav`, which `Pages/Show` ignores. A type with a field visitors shouldn't see can't use the helper as it is.
 - **Article's public handlers query `Article::published()`.** Their props don't change.
 - **The slug message's example is a `Slug::example(..)` option.** Without it the message names no example.
-
-If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 
