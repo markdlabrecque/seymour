@@ -6,7 +6,7 @@ use std::iter;
 use std::path::Path;
 
 use image::metadata::Orientation;
-use image::{ImageDecoder, ImageReader};
+use image::{ImageDecoder, ImageFormat, ImageReader};
 use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::inertia::{self, props};
@@ -188,7 +188,8 @@ pub async fn destroy(media: Media) -> laravel::Result<Redirect> {
 
 /// An upload as the public disk keeps it.
 struct Prepared {
-    /// As a browser shows the image: its EXIF orientation can turn it a quarter.
+    /// As a browser shows the image: the EXIF orientation of a JPEG or PNG can turn it a quarter, while
+    /// that of a WebP is ignored.
     width: u32,
     height: u32,
     /// The file without the metadata a phone or an editor wrote into it, such as where it was taken.
@@ -197,12 +198,15 @@ struct Prepared {
 
 fn prepared(path: &Path) -> Option<Prepared> {
     let original = fs::read(path).ok()?;
-    let mut decoder = ImageReader::new(Cursor::new(&original))
-        .with_guessed_format()
-        .ok()?
-        .into_decoder()
-        .ok()?;
-    let orientation = decoder.orientation().ok()?;
+    let reader = ImageReader::new(Cursor::new(&original)).with_guessed_format().ok()?;
+    let format = reader.format();
+    let mut decoder = reader.into_decoder().ok()?;
+    // Browsers don't apply EXIF orientation to WebP, so its turn is dropped with the rest of the metadata.
+    let orientation = if format == Some(ImageFormat::WebP) {
+        Orientation::NoTransforms
+    } else {
+        decoder.orientation().ok()?
+    };
     let (width, height) = decoder.dimensions();
     let (width, height) = match orientation {
         Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH => {

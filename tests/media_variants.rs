@@ -20,6 +20,8 @@ const PHOTOGRAPH: &str = "tests/fixtures/sky-2000x1125.jpg";
 /// 1800x1000 pixels whose EXIF orientation shows them as 1000x1800.
 const UPRIGHT_PHOTOGRAPH: &str = "tests/fixtures/sky-upright-1000x1800.jpg";
 const AS_WIDE_AS_A_COPY: &str = "tests/fixtures/sky-800x450.png";
+/// 400x225 pixels as a WebP whose EXIF orientation asks for a quarter turn, which browsers ignore.
+const WEBP_ON_ITS_SIDE: &str = "tests/fixtures/phone-gps-turned-400x225.webp";
 
 /// The row and file an upload of `fixture` leaves, at the size a browser shows it.
 async fn uploaded(fixture: &str, mime: &str, width: u32, height: u32) -> laravel::Result<Media> {
@@ -130,6 +132,20 @@ async fn a_photograph_turned_by_exif_is_copied_as_it_is_shown(app: Application) 
     let copies = copies(&app, &media).await?;
 
     assert_eq!(sizes(&copies), [(320, 320, 576), (800, 800, 1440)]);
+    Ok(())
+}
+
+/// Issue #46: a WebP stored before uploads dropped its EXIF orientation still carries it, and
+/// browsers ignore it.
+#[laravel::test]
+async fn a_webp_turned_by_exif_is_copied_as_browsers_show_it(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let media = uploaded(WEBP_ON_ITS_SIDE, "image/webp", 400, 225).await?;
+
+    let copies = copies(&app, &media).await?;
+
+    assert_eq!(sizes(&copies), [(320, 320, 180)]);
+    assert!(copies.values().all(|(format, _)| *format == ImageFormat::WebP));
     Ok(())
 }
 

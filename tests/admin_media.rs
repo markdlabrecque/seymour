@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 
+use app::jobs::make_variants::MakeVariants;
 use app::models::{Media, User};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -26,6 +27,8 @@ const PHOTOGRAPH_WITH_A_PROFILE: &str = "tests/fixtures/sky-2000x1125.jpg";
 const AT_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-8000x5000.png";
 /// One row of pixels more.
 const OVER_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-8000x5001.png";
+/// 400x225 pixels as a WebP whose EXIF orientation asks for a quarter turn, which browsers ignore.
+const WEBP_ON_ITS_SIDE: &str = "tests/fixtures/phone-gps-turned-400x225.webp";
 
 fn sky() -> laravel::Result<Vec<u8>> {
     Ok(fs::read(SKY)?)
@@ -123,6 +126,34 @@ async fn a_photograph_turned_by_exif_is_measured_as_it_is_shown(app: Application
     Ok(())
 }
 
+/// Issue #46: browsers show a WebP unturned whatever its EXIF says, so it is measured, stored and copied that way.
+#[laravel::test]
+async fn a_webp_turned_by_exif_is_measured_stored_and_copied_as_browsers_show_it(
+    app: Application,
+) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    let original = fs::read(WEBP_ON_ITS_SIDE)?;
+    assert_eq!(decoded(&original)?.0, Orientation::Rotate90);
+
+    upload(&app, Attachment::from_path(WEBP_ON_ITS_SIDE), &[])
+        .await?
+        .assert_created();
+
+    let media = Media::query().first_or_fail().await?;
+    assert_eq!(media.mime, "image/webp");
+    assert_eq!((media.width, media.height), (400, 225));
+    let (stored_turn, stored_pixels) = decoded(&disk.get(&media.path).await?)?;
+    assert_eq!(stored_turn, Orientation::NoTransforms);
+    assert!(stored_pixels == decoded(&original)?.1, "the WebP changed its pixels");
+
+    app.job(MakeVariants { media: media.clone() }).await.assert_succeeded();
+    let variants = Media::find_or_fail(media.id).await?.variants.0;
+    assert_eq!(variants.keys().copied().collect::<Vec<_>>(), [320]);
+    let copy = image::load_from_memory(&disk.get(&variants[&320]).await?)?;
+    assert_eq!((copy.width(), copy.height()), (320, 180));
+    Ok(())
+}
+
 /// The orientation a decoder reads from `bytes`, and the pixels it decodes before turning them.
 fn decoded(bytes: &[u8]) -> laravel::Result<(Orientation, DynamicImage)> {
     let mut decoder = ImageReader::new(Cursor::new(bytes))
@@ -140,7 +171,9 @@ fn contains(bytes: &[u8], text: &str) -> bool {
 /// with its URL. Each fixture carries a location and camera details in the places its
 /// format keeps them: EXIF, XMP, IPTC, comments, text chunks, and an image appended after the JPEG's end.
 #[laravel::test]
-async fn uploads_keep_no_location_or_camera_details_but_keep_their_turn(app: Application) -> laravel::Result<()> {
+async fn uploads_keep_no_location_or_camera_details_but_keep_their_turn_where_browsers_apply_it(
+    app: Application,
+) -> laravel::Result<()> {
     let disk = storage::fake("public")?;
     let everything = [
         "Tofino",
@@ -164,8 +197,8 @@ async fn uploads_keep_no_location_or_camera_details_but_keep_their_turn(app: App
         ),
         (
             "tests/fixtures/phone-gps-turned-400x225.webp",
-            (225, 400),
-            Orientation::Rotate90,
+            (400, 225),
+            Orientation::NoTransforms,
             &everything[..4],
         ),
         (
