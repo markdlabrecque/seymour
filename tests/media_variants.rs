@@ -7,6 +7,7 @@ use std::path::Path;
 
 use app::jobs::make_variants::MakeVariants;
 use app::models::{Media, User};
+use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use laravel::db;
 use laravel::http::client::Attachment;
@@ -141,6 +142,15 @@ async fn a_photograph_turned_by_exif_is_copied_as_it_is_shown(app: Application) 
 async fn a_webp_turned_by_exif_is_copied_as_browsers_show_it(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("public")?;
     let media = uploaded(WEBP_ON_ITS_SIDE, "image/webp", 400, 225).await?;
+    let stored = storage::disk("public")?.get(&media.path).await?;
+    let mut decoder = ImageReader::new(Cursor::new(&stored))
+        .with_guessed_format()?
+        .into_decoder()?;
+    assert_eq!(
+        decoder.orientation()?,
+        Orientation::Rotate90,
+        "the stored WebP lost its EXIF orientation"
+    );
 
     let copies = copies(&app, &media).await?;
 
