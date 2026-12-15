@@ -85,13 +85,13 @@ The default 16 MB form limit covers M2 (b), so no `LimitUploads` is needed. M2 (
 The picker and the field widget post to this route with `fetch`, and read the JSON. As built (phase P2):
 
 - The image crate is `image`, with only its BMP, GIF, JPEG, PNG and WebP formats. Phase P3 uses the same crate.
-- Width and height are the displayed size: a photograph whose EXIF orientation turns it a quarter has them swapped. Phase P3 has to apply the same orientation when it resizes.
+- Width and height are the displayed size: a photograph whose EXIF orientation turns it a quarter has them swapped. Phase P3 has to apply the same orientation when it resizes. WebP is the exception: browsers ignore its EXIF orientation, so it is measured, stored and copied unturned (GH-46).
 - A decorative image keeps no alt text: the upload and `PATCH` store `null`.
 - `index` returns the whole library, newest first, without pages. It answers JSON to a request that asks for JSON, and the Media page to any other.
 - `PATCH` returns the updated media as JSON. A field it leaves out keeps its value.
 - Step 6 (phase P3) queues the job after the row is committed. If queueing fails, the upload still succeeds and the failure is logged.
 - The stored file carries no metadata (`src/support/image_metadata.rs`), because the `public` disk serves it to anyone with its URL, and a phone writes where a photograph was taken into it. JPEG, PNG, WebP and GIF files keep only the parts that change how the image is shown: the pixels, the colour profile, transparency, animation and, in PNG, the pixel density. EXIF, XMP, IPTC, comments and text chunks go, and so does any part not on that list. BMP has no metadata.
-- An EXIF orientation survives as a new EXIF block that holds the orientation alone, so the browser and the variants job still turn the image. The pixels are copied, not encoded again, and a file with nothing to remove is stored byte for byte. `size_bytes` is the stored file's size.
+- An EXIF orientation survives as a new EXIF block that holds the orientation alone, so the browser and the variants job still turn the image. A WebP's orientation goes with the rest of its metadata, because browsers do not turn a WebP. The pixels are copied, not encoded again, and a file with nothing to remove is stored byte for byte. `size_bytes` is the stored file's size.
 - A JPEG loses what follows its end, where phones append further images (a depth map, or the gain map of an HDR photograph) that carry their own EXIF. Those photographs show as standard range.
 - A file whose structure is too damaged to find its metadata is refused with the `image` rule's message. One cut off partway is stored with what arrived, as before.
 - Media uploaded before this change keeps its metadata.
@@ -124,7 +124,7 @@ As built (phase P3), in `src/jobs/make_variants.rs`:
 
 - A width is made only when it is below the original's displayed width, so a narrow image has fewer variants or none.
 - Animated images get no variants, because resizing drops animation: every GIF, and a PNG or WebP that holds an animation (from phase P6). Their pages serve the original alone.
-- The job turns each variant as the original's EXIF orientation asks and writes no EXIF. It keeps the original's colour profile.
+- The job turns each variant as the original's EXIF orientation asks, except for a WebP, whose orientation browsers ignore, and writes no EXIF. It keeps the original's colour profile.
 - JPEG variants are saved at quality 85. WebP variants are lossless, the only WebP encoding the `image` crate has, so one made from a lossy original can be large for its width.
 - A job that fails keeps no variant files and leaves `variants` empty. It is not retried.
 - The job needs a queue worker (`npm run dev` starts one). Media uploaded before this phase has no variants.

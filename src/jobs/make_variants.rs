@@ -98,7 +98,8 @@ fn is_animated(original: &[u8]) -> ImageResult<bool> {
     }
 }
 
-/// A copy of `original` at each of `widths`, in its own format and turned as a browser shows it.
+/// A copy of `original` at each of `widths`, in its own format and turned as a browser shows it: by
+/// its EXIF orientation, unless it is a WebP.
 /// An animation gets none.
 fn resized(original: &[u8], widths: &[u32]) -> ImageResult<Vec<(u32, Vec<u8>)>> {
     if is_animated(original)? {
@@ -107,11 +108,14 @@ fn resized(original: &[u8], widths: &[u32]) -> ImageResult<Vec<(u32, Vec<u8>)>> 
     let reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
     let format = reader.format();
     let mut decoder = reader.into_decoder()?;
-    // The copies carry no EXIF, so the turn it asks for has to be in their pixels.
+    // The copies carry no EXIF, so the turn it asks for has to be in their pixels. Browsers ignore it
+    // in a WebP, which older uploads still carry.
     let orientation = decoder.orientation()?;
     let profile = decoder.icc_profile()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation);
+    if format != Some(ImageFormat::WebP) {
+        image.apply_orientation(orientation);
+    }
 
     let color = image.color();
     // A CMYK file decodes to RGB, which its own profile would then miscolour.
