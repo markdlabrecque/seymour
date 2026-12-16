@@ -132,6 +132,18 @@ impl RichText {
 
         html
     }
+
+    /// [`to_html`](Self::to_html) for a reader outside this site, such as a feed reader: links to
+    /// paths on this site start with `base`.
+    #[must_use]
+    pub fn to_html_from(&self, base: &str) -> String {
+        let mut prefixed = String::from("<a href=\"");
+        escape_into(&mut prefixed, base);
+        prefixed.push('/');
+
+        // Text and attribute values are escaped, so this matches only a link `to_html` wrote.
+        self.to_html().replace("<a href=\"/", &prefixed)
+    }
 }
 
 impl Block {

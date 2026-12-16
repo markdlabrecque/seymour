@@ -1,9 +1,11 @@
+use laravel::head::{self, Feed, Head};
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{admin, pages};
 use crate::models::User;
+use crate::support::site_url;
 
 pub struct HandleInertiaRequests;
 
@@ -15,6 +17,10 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         // The admin has its own navigation.
         let is_admin = request.resembles("admin") || request.resembles("admin/*");
+        if !is_admin {
+            let title = &laravel::config().app.name;
+            head::merge(Head::new().feed(Feed::atom(site_url("/feed.xml")).title(title)));
+        }
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
