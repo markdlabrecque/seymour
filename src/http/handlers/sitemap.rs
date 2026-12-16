@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 
+use laravel::db::Builder;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
@@ -19,15 +20,16 @@ pub async fn show() -> laravel::Result<Response> {
     .to_owned();
     add(&mut sitemap, "/", None);
     add(&mut sitemap, "/articles", None);
-    add_published::<Article>(&mut sitemap).await?;
-    add_published::<Page>(&mut sitemap).await?;
+    add_published(&mut sitemap, Article::published()).await?;
+    // The front page's content is already listed as `/`.
+    add_published(&mut sitemap, Page::published().filter(Page::is_front_page.eq(false))).await?;
     sitemap.push_str("</urlset>\n");
 
     Ok(sitemap.with_header("content-type", "application/xml; charset=utf-8"))
 }
 
-async fn add_published<M: Publishable>(sitemap: &mut String) -> laravel::Result<()> {
-    for entry in M::published().order_by(M::published_at_column().asc()).get().await? {
+async fn add_published<M: Publishable>(sitemap: &mut String, published: Builder<M>) -> laravel::Result<()> {
+    for entry in published.order_by(M::published_at_column().asc()).get().await? {
         if let Some(path) = entry.public_url() {
             let saved = *M::updated_at_column().get(&entry);
             // A scheduled entry reaches readers at its publication time, after its last save.
