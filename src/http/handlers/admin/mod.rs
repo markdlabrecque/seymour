@@ -6,6 +6,7 @@ use crate::content::{ContentType, ContentTypeProps};
 use crate::http::handlers::pages;
 use crate::models::{Article, Page, Tag};
 
+pub mod account;
 pub mod article_preview;
 pub mod article_tags;
 pub mod entries;

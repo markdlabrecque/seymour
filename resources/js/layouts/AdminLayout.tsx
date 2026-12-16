@@ -29,7 +29,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                         </Link>
                     </div>
                     <div className="flex items-center gap-3 text-sm">
-                        {auth.user && <span className="text-zinc-600">{auth.user.name}</span>}
+                        {auth.user && (
+                            <Link href="/admin/account" className="text-zinc-600 hover:text-zinc-900">
+                                {auth.user.name}
+                            </Link>
+                        )}
                         <Link
                             href="/logout"
                             method="post"
