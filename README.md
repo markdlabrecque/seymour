@@ -18,7 +18,13 @@ The site's name in page titles and link previews comes from `APP_NAME`. If your 
 
 Use `laravel <command>` in place of `cargo run -- <command>` if you have the `laravel` CLI installed. Without a `.env`, the app assumes production and `migrate` refuses to run.
 
-`scripts/check` and `cargo test` use the same database. Each test creates its own `laravel_N` database alongside `laravel`.
+`scripts/check` and `cargo test` use the same PostgreSQL. Tests run in numbered databases alongside `laravel`, named `laravel_<checkout>_N`, where `<checkout>` is a hash of the checkout's path. Two worktrees can therefore run their tests at the same time.
+
+The test databases stay between runs, also after you delete a worktree. To remove them all, run this while no tests are running. The next test run creates the ones it needs.
+
+```sh
+docker exec seymour-postgres sh -c "psql -U postgres -Atc \"select datname from pg_database where datname ~ '^laravel_[0-9a-f]{16}_'\" | xargs -r -n1 dropdb -U postgres"
+```
 
 ### Passwords
 
