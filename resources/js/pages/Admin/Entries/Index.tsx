@@ -117,52 +117,53 @@ function Search({ adminPath, plural, publishes, q, status, offersClear }: Search
     const [only, setOnly] = useState<string>(status ?? '');
 
     return (
-        <form
-            role="search"
-            className="mt-6 flex flex-wrap items-end gap-3"
-            onSubmit={(event) => {
-                event.preventDefault();
-                router.get(adminPath, { q: text.trim() || undefined, status: only || undefined });
-            }}
-        >
-            <div className="flex min-w-48 flex-1 flex-col gap-1">
-                <label htmlFor={`${id}q`} className="text-sm font-medium">
-                    Search {plural.toLowerCase()} by title
-                </label>
-                <input
-                    id={`${id}q`}
-                    type="search"
-                    maxLength={255}
-                    value={text}
-                    onChange={(event) => setText(event.target.value)}
-                    className={control}
-                />
-            </div>
-            {publishes && (
-                <div className="flex flex-col gap-1">
-                    <label htmlFor={`${id}status`} className="text-sm font-medium">
-                        Status
+        <search>
+            <form
+                className="mt-6 flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    router.get(adminPath, { q: text.trim() || undefined, status: only || undefined });
+                }}
+            >
+                <div className="flex min-w-48 flex-1 flex-col gap-1">
+                    <label htmlFor={`${id}q`} className="text-sm font-medium">
+                        Search {plural.toLowerCase()} by title
                     </label>
-                    <select
-                        id={`${id}status`}
-                        value={only}
-                        onChange={(event) => setOnly(event.target.value)}
+                    <input
+                        id={`${id}q`}
+                        type="search"
+                        maxLength={255}
+                        value={text}
+                        onChange={(event) => setText(event.target.value)}
                         className={control}
-                    >
-                        <option value="">All</option>
-                        <option value="draft">Draft</option>
-                        <option value="published">Published</option>
-                    </select>
+                    />
                 </div>
-            )}
-            <button type="submit" className={`${control} font-medium hover:bg-zinc-100`}>
-                Search
-            </button>
-            {offersClear && (
-                <Link href={adminPath} className="py-2 text-sm underline underline-offset-4">
-                    Clear
-                </Link>
-            )}
-        </form>
+                {publishes && (
+                    <div className="flex flex-col gap-1">
+                        <label htmlFor={`${id}status`} className="text-sm font-medium">
+                            Status
+                        </label>
+                        <select
+                            id={`${id}status`}
+                            value={only}
+                            onChange={(event) => setOnly(event.target.value)}
+                            className={control}
+                        >
+                            <option value="">All</option>
+                            <option value="draft">Draft</option>
+                            <option value="published">Published</option>
+                        </select>
+                    </div>
+                )}
+                <button type="submit" className={`${control} font-medium hover:bg-zinc-100`}>
+                    Search
+                </button>
+                {offersClear && (
+                    <Link href={adminPath} className="py-2 text-sm underline underline-offset-4">
+                        Clear
+                    </Link>
+                )}
+            </form>
+        </search>
     );
 }
