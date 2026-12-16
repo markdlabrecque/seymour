@@ -58,6 +58,7 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
     /// Narrows the admin index to entries with `status`, or `None` for a type that doesn't
     /// publish. `content_types_that_publish_can_be_filtered` holds it to
     /// [`publication`](Self::publication).
+    #[must_use]
     fn status_is(_status: Status) -> Option<Condition> {
         None
     }
