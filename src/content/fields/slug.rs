@@ -410,7 +410,10 @@ mod tests {
     #[test]
     fn articles_and_pages_fill_their_slug_from_the_title() -> laravel::Result<()> {
         for schema in [Article::fields().schema(None)?, Page::fields().schema(None)?] {
-            let slug = schema.iter().find(|field| field.name == "slug").map(|field| &field.config);
+            let slug = schema
+                .iter()
+                .find(|field| field.name == "slug")
+                .map(|field| &field.config);
 
             assert_eq!(slug.map(|config| &config["source"]), Some(&json!("title")));
         }
