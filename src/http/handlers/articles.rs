@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::content::Publishable;
-use crate::content::fields::{public_images, published_targets, tag_names};
+use crate::content::fields::{public_image_texts, public_images, published_targets, tag_names};
 use crate::models::Article;
 use crate::support::escape_like;
 
@@ -63,6 +63,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         .pop()
         .flatten();
 
+    let image_texts = public_image_texts(&article).await?;
     let tags = tag_names(&[article.id]).await?.remove(&article.id).unwrap_or_default();
 
     Ok(inertia::render(
@@ -73,6 +74,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
             updatedOn => article.updated_on,
             relatedArticle => related,
             image,
+            image_texts,
             article => Summary {
                 title: article.title,
                 slug: article.slug,

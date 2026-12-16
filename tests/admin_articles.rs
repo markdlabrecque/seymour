@@ -194,7 +194,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .assert_inertia()
         .component("Admin/Entries/Create")
         .equals("schemaVersion", 1)
-        .has_count("fields", 7)
+        .has_count("fields", 8)
         .equals("fields.0.name", "title")
         .equals("fields.0.kind", "text")
         .equals("fields.0.config.maxLength", 255)

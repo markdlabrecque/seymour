@@ -228,7 +228,8 @@ mod tests {
                 ("updated_on", "date", false),
                 ("related_article_id", "reference", false),
                 ("image_id", "media", false),
-                ("tags", "tags", false)
+                ("tags", "tags", false),
+                ("image_texts", "imageText", false)
             ]
         );
         assert_eq!(schema[0].initial, json!(""));

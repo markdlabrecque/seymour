@@ -1,9 +1,9 @@
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::head::Head;
-use laravel::model::{Column, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::content::fields::{Boolean, ImageTexts, RichTextField, Slug, Text};
+use crate::content::fields::{Boolean, HasImageTexts, ImageTexts, RichTextField, Slug, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
 use crate::models::PageImageText;
 use crate::routes::web::RESERVED;
@@ -26,6 +26,16 @@ pub struct Page {
 
     #[has_many]
     pub image_texts: HasMany<PageImageText>,
+}
+
+impl HasImageTexts for Page {
+    type Row = PageImageText;
+
+    const ONE: &'static str = "a page";
+
+    fn with_row_image(media: u64) -> Condition {
+        Self::image_texts.exists_where(PageImageText::image_id.eq(Some(media)))
+    }
 }
 
 impl ContentType for Page {

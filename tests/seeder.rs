@@ -46,6 +46,14 @@ async fn the_demo_articles_are_fixed_and_cover_every_public_feature(app: Applica
         .assert_inertia()
         .has_count("articles", 0);
 
+    // Issue #57: the demo content has an article with rows of images and text.
+    app.get("/articles/notes-from-a-slow-week")
+        .await
+        .assert_inertia()
+        .has_count("image_texts", 2)
+        .equals("image_texts.0.image.url", original.as_str())
+        .equals("image_texts.1.image", serde_json::Value::Null);
+
     app.get("/articles/winter-reading-list").await.assert_not_found();
     assert_eq!(Article::query().count().await?, 4);
     assert_eq!(Media::query().count().await?, 1);

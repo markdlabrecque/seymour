@@ -1,10 +1,12 @@
-use laravel::db::Builder;
-use laravel::model::Column;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::db::{Builder, Condition};
+use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, factory, model};
 use laravel::time::{Timestamp, civil};
 
-use crate::content::fields::{Date, MediaField, Reference, Referenceable, RichTextField, Slug, Tags, Text};
+use crate::content::fields::{
+    Date, HasImageTexts, ImageTexts, MediaField, Reference, Referenceable, RichTextField, Slug, Tags, Text,
+};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::models::ArticleImageText;
 use crate::support::RichText;
 
 #[model]
@@ -24,6 +26,19 @@ pub struct Article {
     pub updated_on: Option<civil::Date>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[has_many]
+    pub image_texts: HasMany<ArticleImageText>,
+}
+
+impl HasImageTexts for Article {
+    type Row = ArticleImageText;
+
+    const ONE: &'static str = "an article";
+
+    fn with_row_image(media: u64) -> Condition {
+        Self::image_texts.exists_where(ArticleImageText::image_id.eq(Some(media)))
+    }
 }
 
 impl ContentType for Article {
@@ -54,6 +69,7 @@ impl ContentType for Article {
             ))
             .add(MediaField::new(Self::image_id, "Image"))
             .add_linked(Tags::new("Tags"))
+            .add_linked(ImageTexts::new("Images and text"))
     }
 
     fn query() -> Builder<Self> {
