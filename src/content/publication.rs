@@ -41,6 +41,9 @@ pub trait Publishable: ContentType {
     /// Whether editors can pick a future time for an entry to go live.
     const SCHEDULABLE: bool = false;
 
+    /// Whether unpublishing tells the editor that the entry's address stays reserved.
+    const RESERVES_ADDRESS: bool = true;
+
     fn status_column() -> Column<Self, Status>;
 
     fn published_at_column() -> Column<Self, Option<Timestamp>>;

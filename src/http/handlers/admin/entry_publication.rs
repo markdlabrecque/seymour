@@ -71,8 +71,10 @@ pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>) -> laravel::Res
 
     let message = if never_live {
         format!("{} schedule cancelled.", M::LABEL)
-    } else {
+    } else if M::RESERVES_ADDRESS {
         format!("{} unpublished. Its address stays reserved.", M::LABEL)
+    } else {
+        format!("{} unpublished.", M::LABEL)
     };
 
     Ok(redirect!(entries::edit::<M>, &entry).with("status", message))

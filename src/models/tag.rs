@@ -4,17 +4,23 @@ use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::content::fields::Text;
-use crate::content::{ContentType, Fields};
+use crate::content::{ContentType, Fields, Publication, Publishable, Status};
 
 /// The longest a tag's name may be.
 pub const MAX_NAME_LENGTH: usize = 50;
 
 /// A label that articles share, such as `garden`. Editors rename it on the Tags screen, and every
-/// article that links it shows the new name.
+/// article that links it shows the new name. An unpublished tag keeps its links, but visitors don't see
+/// it.
 #[model]
 pub struct Tag {
     pub id: u64,
     pub name: String,
+    #[default]
+    pub status: Status,
+    /// When the tag was first published. Unpublishing keeps it.
+    #[default]
+    pub published_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -23,7 +29,7 @@ impl ContentType for Tag {
     const LABEL: &'static str = "Tag";
     const PLURAL: &'static str = "Tags";
     const ADMIN_PATH: &'static str = "tags";
-    const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "created_at", "updated_at"];
+    const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
 
     fn fields() -> Fields<Self> {
         Fields::new().add(
@@ -47,6 +53,28 @@ impl ContentType for Tag {
 
     fn updated_at_column() -> Column<Self, Timestamp> {
         Self::updated_at
+    }
+
+    fn publication(&self) -> Option<Publication> {
+        Some(self.publication_state())
+    }
+}
+
+impl Publishable for Tag {
+    const RESERVES_ADDRESS: bool = false;
+
+    fn status_column() -> Column<Self, Status> {
+        Self::status
+    }
+
+    fn published_at_column() -> Column<Self, Option<Timestamp>> {
+        Self::published_at
+    }
+
+    // A tag can't be scheduled. The database stamps a new tag, and its clock running ahead of the
+    // app's must not read as a schedule.
+    fn goes_live_later(&self) -> bool {
+        false
     }
 }
 
