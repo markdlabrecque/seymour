@@ -10,6 +10,7 @@ interface Props {
         publishedAt: string | null;
     };
     bodyHtml: string;
+    tags: string[];
     updatedOn: string | null;
     relatedArticle: { title: string; url: string } | null;
     image: { url: string; alt: string; width: number; height: number; srcset: string | null } | null;
@@ -18,7 +19,7 @@ interface Props {
 // How wide `SiteLayout`'s column draws an image, so the browser can pick from the `srcset`.
 const imageSizes = '(min-width: 42rem) 39rem, (min-width: 40rem) calc(100vw - 3rem), calc(100vw - 2rem)';
 
-export default function Show({ article, bodyHtml, updatedOn, relatedArticle, image }: Props) {
+export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticle, image }: Props) {
     return (
         <SiteLayout>
             <article>
@@ -33,6 +34,20 @@ export default function Show({ article, bodyHtml, updatedOn, relatedArticle, ima
                         <p className="mt-1 text-sm text-zinc-500">
                             Updated <time dateTime={updatedOn}>{formatDate(updatedOn)}</time>
                         </p>
+                    )}
+                    {tags.length > 0 && (
+                        <ul aria-label="Tags" className="mt-3 flex flex-wrap gap-2">
+                            {tags.map((tag) => (
+                                <li key={tag}>
+                                    <Link
+                                        href={`/articles?${new URLSearchParams({ tag })}`}
+                                        className="rounded-full bg-zinc-100 px-3 py-1 text-sm hover:bg-zinc-200"
+                                    >
+                                        {tag}
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
                     )}
                 </header>
                 {image && (

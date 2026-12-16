@@ -17,7 +17,7 @@ use laravel::time::Timestamp;
 use laravel::url::RouteParam;
 use serde::Serialize;
 
-pub use self::field::{AnyField, Assignment, Field, FieldError};
+pub use self::field::{AnyField, Assignment, BoxFuture, Decoding, Field, FieldError, LinkedField, LinkedWrite};
 pub use self::fields_list::Fields;
 pub use self::pipeline::Decoded;
 pub use self::publication::{Publication, Publishable, Status};

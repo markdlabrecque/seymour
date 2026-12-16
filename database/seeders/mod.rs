@@ -2,14 +2,16 @@
 //! copies of the app look alike. All text is invented for this project and `demo-image.jpg` was
 //! drawn for it, so a public demo site can show both. Nothing here needs the network.
 
-use laravel::db::seeder;
+use std::collections::HashMap;
+
+use laravel::db::{self, seeder, values};
 use laravel::model::{create, update};
 use laravel::storage;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::jobs::make_variants::MakeVariants;
-use crate::models::{Article, Media, Page, Status, User};
+use crate::models::{Article, Media, Page, Status, Tag, User};
 use crate::support::RichText;
 
 const IMAGE: &[u8] = include_bytes!("demo-image.jpg");
@@ -30,6 +32,8 @@ pub async fn database() -> laravel::Result<()> {
 
     let image = demo_image().await?;
 
+    let mut tags = Tags::default();
+
     let slow_week = create!(Article {
         title: "Notes from a slow week",
         slug: "notes-from-a-slow-week",
@@ -45,7 +49,7 @@ pub async fn database() -> laravel::Result<()> {
     })
     .await?;
 
-    create!(Article {
+    let quiet_mornings = create!(Article {
         title: "A field guide to quiet mornings",
         slug: "a-field-guide-to-quiet-mornings",
         body: body(&[
@@ -65,7 +69,7 @@ pub async fn database() -> laravel::Result<()> {
     })
     .await?;
 
-    create!(Article {
+    let loaves = create!(Article {
         title: "Three small loaves",
         slug: "three-small-loaves",
         body: body(&[
@@ -79,7 +83,7 @@ pub async fn database() -> laravel::Result<()> {
     })
     .await?;
 
-    create!(Article {
+    let reading_list = create!(Article {
         title: "Winter reading list",
         slug: "winter-reading-list",
         body: body(&[
@@ -90,6 +94,12 @@ pub async fn database() -> laravel::Result<()> {
         updated_at: at("2026-12-01T10:15:00Z")?,
     })
     .await?;
+
+    tags.link(&slow_week, &["slow living", "winter"]).await?;
+    tags.link(&quiet_mornings, &["slow living", "garden"]).await?;
+    tags.link(&loaves, &["baking"]).await?;
+    // Only a draft has this tag, so visitors find no list for it.
+    tags.link(&reading_list, &["winter", "reading"]).await?;
 
     create!(Page {
         title: "About",
@@ -132,6 +142,31 @@ pub async fn database() -> laravel::Result<()> {
     .await?;
 
     Ok(())
+}
+
+/// The demo tags, each created the first time an article uses it.
+#[derive(Default)]
+struct Tags(HashMap<&'static str, Tag>);
+
+impl Tags {
+    /// Links `article` to the tags named `names`, in that order.
+    async fn link(&mut self, article: &Article, names: &[&'static str]) -> laravel::Result<()> {
+        for (position, name) in (0_u64..).zip(names) {
+            if !self.0.contains_key(name) {
+                let tag = create!(Tag {
+                    name: *name,
+                    created_at: article.created_at,
+                    updated_at: article.created_at,
+                })
+                .await?;
+                self.0.insert(name, tag);
+            }
+            db::table("article_tag")
+                .insert(values! { article_id: article.id, tag_id: self.0[name].id, position: position })
+                .await?;
+        }
+        Ok(())
+    }
 }
 
 /// Stores the drawing on the public disk and makes its resized copies, as an upload does.

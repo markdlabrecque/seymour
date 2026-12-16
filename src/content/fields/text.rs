@@ -1,11 +1,14 @@
-use laravel::db::IntoExpr;
-use laravel::model::Column;
-use laravel::validation::Rule;
+use std::marker::PhantomData;
+
+use laravel::db::{self, IntoExpr, col};
+use laravel::model::{Column, Model};
+use laravel::validation::{self, Rule, RuleError, ValidationRule};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
+use crate::support::escape_like;
 
 /// A line or block of plain text, stored in a `String` column, or an `Option<String>` column
 /// with [`Text::optional`].
@@ -13,6 +16,7 @@ pub struct Text<M, V> {
     column: Column<M, V>,
     label: &'static str,
     max_length: Option<usize>,
+    unique_ignoring_case: bool,
 }
 
 impl<M, V: TextColumn> Text<M, V> {
@@ -26,6 +30,7 @@ impl<M, V: TextColumn> Text<M, V> {
             column,
             label,
             max_length: None,
+            unique_ignoring_case: false,
         }
     }
 
@@ -39,12 +44,21 @@ impl<M, V: TextColumn> Text<M, V> {
             column,
             label,
             max_length: None,
+            unique_ignoring_case: false,
         }
     }
 
     #[must_use]
     pub fn max_length(mut self, max: usize) -> Self {
         self.max_length = Some(max);
+        self
+    }
+
+    /// Rejects a value that another row has, however its capitals differ. The table needs a unique
+    /// index on `lower(column)`, so a race between two saves can't slip a duplicate through.
+    #[must_use]
+    pub fn unique_ignoring_case(mut self) -> Self {
+        self.unique_ignoring_case = true;
         self
     }
 }
@@ -95,15 +109,64 @@ impl<M: ContentType, V: TextColumn> Field<M> for Text<M, V> {
         trim(value);
     }
 
-    fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {
+    fn rules(&self, entry: Option<&M>) -> Vec<Rule> {
         let mut rules = vec![Rule::string()];
         rules.extend(self.max_length.map(Rule::max_length));
+        if self.unique_ignoring_case {
+            rules.push(Rule::custom(UniqueIgnoringCase::<M, V> {
+                column: self.column.name(),
+                ignored: entry.map(own_key),
+                content_type: PhantomData,
+                value: PhantomData,
+            }));
+        }
         rules
     }
 
     fn decode(&self, value: Value) -> Result<V, FieldError> {
         V::from_input(value).ok_or_else(|| FieldError::invalid(self.label))
     }
+}
+
+/// Fails when another row's column holds the value, ignoring capitals. `ignored` is the key of the
+/// entry being edited, which may keep its own value.
+struct UniqueIgnoringCase<M, V> {
+    column: &'static str,
+    ignored: Option<db::Value<'static>>,
+    content_type: PhantomData<fn() -> M>,
+    value: PhantomData<fn() -> V>,
+}
+
+impl<M: ContentType, V> ValidationRule for UniqueIgnoringCase<M, V> {
+    async fn validate(&self, field: &validation::Field<'_>) -> Result<(), RuleError> {
+        let Some(text) = field.value.and_then(|value| value.as_str()) else {
+            return Ok(());
+        };
+
+        // A fully escaped `like` is an exact match that PostgreSQL compares without regard to case.
+        let pattern = escape_like(text);
+        let mut taken = M::query().filter(col(self.column).like(pattern));
+        if let Some(key) = &self.ignored {
+            taken = taken.filter(col(M::META.key.name()).ne(key.clone()));
+        }
+
+        if taken.exists().await? {
+            return Err(field.reject("The :attribute has already been taken."));
+        }
+        Ok(())
+    }
+}
+
+fn own_key<M: Model>(entry: &M) -> db::Value<'static> {
+    let key = M::META.key.name();
+
+    M::META
+        .columns
+        .iter()
+        .find(|column| column.name == key)
+        .map_or(db::Value::UnsignedInteger(None), |column| {
+            (column.value)(entry).into_owned()
+        })
 }
 
 /// A column type that [`Text`] can write: `String`, or `Option<String>` for an optional field.

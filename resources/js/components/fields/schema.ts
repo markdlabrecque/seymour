@@ -25,6 +25,8 @@ export type MediaConfig = {
  */
 libraryUrl: string, };
 
+export type TagsConfig = { suggestionsUrl: string, maxTags: number, maxLength: number, };
+
 export type FieldSchemaOf<C> = { name: string, label: string, required: boolean, initial: unknown, config: C, };
 
 export type FieldSchema =
@@ -34,7 +36,8 @@ export type FieldSchema =
     | (FieldSchemaOf<BooleanConfig> & { kind: 'boolean' })
     | (FieldSchemaOf<DateConfig> & { kind: 'date' })
     | (FieldSchemaOf<ReferenceConfig> & { kind: 'reference' })
-    | (FieldSchemaOf<MediaConfig> & { kind: 'media' });
+    | (FieldSchemaOf<MediaConfig> & { kind: 'media' })
+    | (FieldSchemaOf<TagsConfig> & { kind: 'tags' });
 
 export type PublicationStatus = 'draft' | 'published';
 

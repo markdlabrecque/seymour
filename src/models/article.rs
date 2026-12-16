@@ -3,7 +3,7 @@ use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::{Timestamp, civil};
 
-use crate::content::fields::{Date, MediaField, Reference, Referenceable, RichTextField, Slug, Text};
+use crate::content::fields::{Date, MediaField, Reference, Referenceable, RichTextField, Slug, Tags, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
 use crate::support::RichText;
 
@@ -53,6 +53,7 @@ impl ContentType for Article {
                 "Related article",
             ))
             .add(MediaField::new(Self::image_id, "Image"))
+            .add_linked(Tags::new("Tags"))
     }
 
     fn query() -> Builder<Self> {

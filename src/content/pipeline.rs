@@ -1,9 +1,9 @@
-use laravel::model::{CreateBuilder, UpdateBuilder};
+use laravel::db;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde_json::{Map, Value};
 
 use super::ContentType;
-use super::field::Assignment;
+use super::field::{Assignment, Decoding, LinkedWrite};
 use super::fields_list::Fields;
 
 impl<M: ContentType> Fields<M> {
@@ -27,6 +27,7 @@ impl<M: ContentType> Fields<M> {
         };
 
         let mut assignments = Vec::new();
+        let mut links = Vec::new();
         for field in fields.iter() {
             let name = field.name();
             if has_error(&errors, name) {
@@ -35,7 +36,8 @@ impl<M: ContentType> Fields<M> {
 
             let value = input.remove(name).unwrap_or(Value::Null);
             match field.decode(value, entry) {
-                Ok(assignment) => assignments.push(assignment),
+                Ok(Decoding::Column(assignment)) => assignments.push(assignment),
+                Ok(Decoding::Linked(link)) => links.push(link),
                 Err(error) => {
                     let path = error
                         .path
@@ -49,7 +51,7 @@ impl<M: ContentType> Fields<M> {
             return Err(errors.into());
         }
 
-        Ok(Decoded { assignments })
+        Ok(Decoded { assignments, links })
     }
 
     fn normalize(&self, input: &mut Map<String, Value>) {
@@ -84,24 +86,68 @@ impl<M: ContentType> Fields<M> {
 #[must_use = "a decoded entry does nothing until it's written"]
 pub struct Decoded<M: ContentType> {
     assignments: Vec<Box<dyn Assignment<M>>>,
+    links: Vec<Box<dyn LinkedWrite<M>>>,
 }
 
 impl<M: ContentType> Decoded<M> {
-    /// A create that sets every field's column. Await it to insert the row.
-    pub fn create(self) -> CreateBuilder<M> {
-        self.assignments
+    /// Inserts the row, then saves the linked fields.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the insert or a linked field's save fails. With linked fields, nothing is kept.
+    pub async fn create(self) -> laravel::Result<M> {
+        let Self { assignments, links } = self;
+        let builder = assignments
             .into_iter()
-            .fold(CreateBuilder::new(), |builder, assignment| assignment.create(builder))
+            .fold(laravel::model::CreateBuilder::new(), |builder, assignment| {
+                assignment.create(builder)
+            });
+        if links.is_empty() {
+            return builder.await;
+        }
+
+        db::transaction(async |_| {
+            let entry = builder.await?;
+            save_links(&links, &entry).await?;
+            Ok(entry)
+        })
+        .await
     }
 
-    /// An update of `entry` that sets every field's column. Await it to save the row.
-    pub fn update(self, entry: &mut M) -> UpdateBuilder<'_, M> {
-        self.assignments
-            .into_iter()
-            .fold(UpdateBuilder::new(entry), |builder, assignment| {
-                assignment.update(builder)
-            })
+    /// Updates `entry`'s row, then saves the linked fields.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the update or a linked field's save fails. With linked fields, the row keeps its
+    /// old values, though `entry` may hold the new ones in memory.
+    pub async fn update(self, entry: &mut M) -> laravel::Result<()> {
+        let Self { assignments, links } = self;
+        let write = async |entry: &mut M| {
+            assignments
+                .into_iter()
+                .fold(
+                    laravel::model::UpdateBuilder::new(&mut *entry),
+                    |builder, assignment| assignment.update(builder),
+                )
+                .await
+        };
+        if links.is_empty() {
+            return write(entry).await;
+        }
+
+        db::transaction(async |_| {
+            write(&mut *entry).await?;
+            save_links(&links, &*entry).await
+        })
+        .await
     }
+}
+
+async fn save_links<M: ContentType>(links: &[Box<dyn LinkedWrite<M>>], entry: &M) -> laravel::Result<()> {
+    for link in links {
+        link.save(entry).await?;
+    }
+    Ok(())
 }
 
 fn has_error(errors: &InvalidInput, name: &str) -> bool {

@@ -7,6 +7,7 @@ import ReferenceWidget from './ReferenceWidget';
 import RichTextWidget from './RichTextWidget';
 import type { FieldSchema } from './schema';
 import SlugWidget from './SlugWidget';
+import TagsWidget from './TagsWidget';
 import TextWidget from './TextWidget';
 import type { FieldKind, SchemaOf, WidgetProps } from './types';
 import UnknownWidget from './UnknownWidget';
@@ -20,6 +21,7 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     date: DateWidget,
     reference: ReferenceWidget,
     media: MediaWidget,
+    tags: TagsWidget,
 };
 
 type Rest = Omit<WidgetProps, 'schema'>;
