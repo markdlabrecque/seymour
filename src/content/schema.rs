@@ -72,6 +72,7 @@ pub struct EntryProps<K> {
     #[cfg_attr(test, ts(type = "Record<string, unknown>"))]
     pub values: Map<String, Value>,
     pub public_url: Option<String>,
+    pub preview_url: Option<String>,
     pub publication: Option<Publication>,
 }
 
@@ -104,6 +105,7 @@ impl<M: ContentType> Fields<M> {
             id: M::META.key.get(entry),
             values,
             public_url: entry.public_url(),
+            preview_url: entry.preview_url(),
             publication: entry.publication(),
         })
     }

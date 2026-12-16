@@ -25,6 +25,8 @@ declare module '@inertiajs/core' {
             adminNav: AdminNavLink[] | null;
             /** Pages for the public header; absent on admin pages, null on a missed address. */
             siteNav?: SiteNavLink[] | null;
+            /** Present only on an editor's preview of a public page. */
+            preview?: { editUrl: string };
         };
     }
 }

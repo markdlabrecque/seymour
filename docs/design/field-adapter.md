@@ -492,6 +492,8 @@ pub trait Publishable: ContentType {
 - `ContentType::publication(&self) -> Option<Publication>` defaults to `None`. Without specialization there is no blanket impl, so each `Publishable` type overrides it in one line, and the generic Edit page reads `entry.publication` from it.
 - Both types lock their slug with `Slug::locked_when(Self::was_published)`. Article's `is_slug_locked` from Phase 1 is removed.
 
+**Preview.** `GET /admin/{articles,pages}/{id}/preview` shows a signed-in editor the saved entry as visitors would see it, published or not. Each type's public handler and its preview share one `render` function and page component. The preview adds a `preview` prop, which `SiteLayout` draws as a bar, and the public header's `siteNav`, which admin addresses otherwise don't get. `ContentType::preview_url` (default `None`) gives the edit form its link.
+
 ## 7. Moving Article across without regressions
 
 Article's table, model, factory, URLs and request payloads do not change. The work replaces the code that handles them. What protects each behaviour:
