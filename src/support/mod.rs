@@ -1,7 +1,9 @@
 pub mod image_metadata;
+pub mod pagination;
 pub mod rich_text;
 pub mod xml;
 
+pub use pagination::page_links;
 pub use rich_text::RichText;
 
 /// A `like` pattern that matches `text` exactly: `%`, `_` and `\` lose their meaning, so on

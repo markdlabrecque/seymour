@@ -47,6 +47,10 @@ impl ContentType for Tag {
         Self::query().order_by(db::raw!("lower(name)")).order_by(Self::id.asc())
     }
 
+    fn title_column() -> Column<Self, String> {
+        Self::name
+    }
+
     fn title(&self) -> &str {
         &self.name
     }

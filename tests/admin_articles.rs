@@ -1,7 +1,8 @@
-use app::models::{Article, Status, User};
+use app::models::{Article, Status, Tag, User};
 use app::support::RichText;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 fn paragraph(text: &str) -> Value {
@@ -287,5 +288,113 @@ async fn an_impossible_updated_date_is_rejected(app: Application) -> laravel::Re
         .assert_unprocessable()
         .assert_invalid(&["updated_on"]);
     app.assert_database_missing("articles", json!({ "slug": "bad" })).await;
+    Ok(())
+}
+
+// SEYM-49 ticket 7: 50 per page, none repeated or missing.
+#[laravel::test]
+async fn the_index_splits_after_fifty_articles(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for number in 1..=51_u32 {
+        create!(Article::factory() {
+            title: format!("Entry {number}"),
+            updated_at: Timestamp::UNIX_EPOCH + i64::from(number).hours(),
+        })
+        .await?;
+    }
+
+    app.get("/admin/articles")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 50)
+        .equals("entries.0.title", "Entry 51")
+        .equals("entries.49.title", "Entry 2")
+        .equals("links.2.url", "/admin/articles?page=2");
+
+    app.get("/admin/articles?page=2")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 1)
+        .equals("entries.0.title", "Entry 1");
+
+    // The admin home is the same list.
+    app.get("/admin/articles?q=Entry%201")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 11)
+        .equals("links", json!([]));
+    Ok(())
+}
+
+// SEYM-49 ticket 7: the title search ignores capitals, and % and _ match themselves.
+#[laravel::test]
+async fn the_index_searches_titles_as_typed(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for title in ["Winter Bread", "50% rye", "500 loaves", "snake_case", "snakeXcase"] {
+        create!(Article::factory() { title: title }).await?;
+    }
+
+    for (query, found) in [
+        ("winter%20bread", "Winter Bread"),
+        ("50%25", "50% rye"),
+        ("e_c", "snake_case"),
+    ] {
+        app.get(format!("/admin/articles?q={query}"))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .has_count("entries", 1)
+            .equals("entries.0.title", found);
+    }
+
+    app.get("/admin/articles?q=nothing")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 0)
+        .equals("q", "nothing");
+    Ok(())
+}
+
+// SEYM-49 ticket 7: ?status= filters, and page links keep the search and the filter.
+#[laravel::test]
+async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for number in 1..=51_u32 {
+        create!(Article::factory().published() { title: format!("Live {number}") }).await?;
+    }
+    create!(Article::factory() { title: "Live draft" }).await?;
+    create!(Article::factory() { title: "Other draft" }).await?;
+
+    app.get("/admin/articles?q=live&status=published")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 50)
+        .equals("publishes", true)
+        .equals("status", "published")
+        .equals("links.2.url", "/admin/articles?q=live&status=published&page=2");
+
+    app.get("/admin/articles?q=live&status=draft")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 1)
+        .equals("entries.0.title", "Live draft");
+
+    // Tags don't publish, so the filter does nothing there.
+    create!(Tag { name: "live music" }).await?;
+    create!(Tag { name: "bread" }).await?;
+    app.get("/admin/tags?q=LIVE&status=draft")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 1)
+        .equals("entries.0.title", "live music")
+        .equals("publishes", false)
+        .equals("status", json!(null));
     Ok(())
 }

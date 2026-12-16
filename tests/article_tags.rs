@@ -510,6 +510,10 @@ impl ContentType for Failing {
         Self::query()
     }
 
+    fn title_column() -> Column<Self, String> {
+        Self::title
+    }
+
     fn title(&self) -> &str {
         &self.title
     }

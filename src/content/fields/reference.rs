@@ -10,10 +10,7 @@ use serde_json::Value;
 use crate::content::{ContentType, Field, FieldConfig, FieldError, Publishable};
 
 /// A content type that a [`Reference`] can point at.
-pub trait Referenceable: ContentType + Model<Key = u64> {
-    /// The column editors search when they pick a target.
-    fn title_column() -> Column<Self, String>;
-}
+pub trait Referenceable: ContentType + Model<Key = u64> {}
 
 /// An optional link to another entry, stored as its key in a foreign key column.
 ///

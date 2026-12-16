@@ -1,4 +1,5 @@
 use laravel::inertia;
+use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
@@ -18,8 +19,8 @@ pub mod page_preview;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]
-pub async fn home() -> laravel::Result<inertia::Page> {
-    entries::index::<Article>().await
+pub async fn home(query: Query<entries::IndexQuery>) -> laravel::Result<inertia::Page> {
+    entries::index::<Article>(query).await
 }
 
 /// What a preview adds to a public page: the bar's link back to the editor, and the public header's

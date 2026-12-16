@@ -1,15 +1,17 @@
 import { Link } from '@inertiajs/react';
 
 import ArticleList, { type ArticleSummary } from '@/components/ArticleList';
+import Pagination, { type PageLink } from '@/components/Pagination';
 import SiteLayout from '@/layouts/SiteLayout';
 
 interface Props {
     articles: ArticleSummary[];
+    links: PageLink[];
     /** The tag the list is filtered to, when it is. */
     tag: string | null;
 }
 
-export default function Index({ articles, tag }: Props) {
+export default function Index({ articles, links, tag }: Props) {
     return (
         <SiteLayout>
             <h1 className="text-3xl font-semibold tracking-tight">
@@ -24,13 +26,18 @@ export default function Index({ articles, tag }: Props) {
             )}
             {articles.length === 0 ? (
                 <p className="mt-6 text-zinc-600">
-                    {tag === null ? 'Nothing has been published yet.' : 'No published article has this tag.'}
+                    {links.length > 0
+                        ? 'There is nothing on this page.'
+                        : tag === null
+                          ? 'Nothing has been published yet.'
+                          : 'No published article has this tag.'}
                 </p>
             ) : (
                 <div className="mt-8">
                     <ArticleList articles={articles} />
                 </div>
             )}
+            <Pagination links={links} />
         </SiteLayout>
     );
 }

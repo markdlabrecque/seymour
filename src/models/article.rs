@@ -88,6 +88,14 @@ impl ContentType for Article {
             .order_by(Self::id.desc())
     }
 
+    fn title_column() -> Column<Self, String> {
+        Self::title
+    }
+
+    fn status_is(status: Status) -> Option<Condition> {
+        Some(Self::status.eq(status))
+    }
+
     fn title(&self) -> &str {
         &self.title
     }
@@ -109,11 +117,7 @@ impl ContentType for Article {
     }
 }
 
-impl Referenceable for Article {
-    fn title_column() -> Column<Self, String> {
-        Self::title
-    }
-}
+impl Referenceable for Article {}
 
 impl Publishable for Article {
     const SCHEDULABLE: bool = true;
