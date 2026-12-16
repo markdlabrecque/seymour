@@ -375,7 +375,9 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .assert_inertia()
         .has_count("entries", 50)
         .equals("publishes", true)
-        .equals("status", "published")
+        .equals("statusFilter", "published")
+        // The layout shows `status` as a flash message.
+        .equals("status", json!(null))
         .equals("links.2.url", "/admin/articles?q=live&status=published&page=2");
 
     app.get("/admin/articles?q=live&status=draft")
@@ -395,6 +397,6 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .has_count("entries", 1)
         .equals("entries.0.title", "live music")
         .equals("publishes", false)
-        .equals("status", json!(null));
+        .equals("statusFilter", json!(null));
     Ok(())
 }

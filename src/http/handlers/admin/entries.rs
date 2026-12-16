@@ -94,7 +94,8 @@ pub async fn index<M: ContentType>(Query(mut query): Query<IndexQuery>) -> larav
             links,
             publishes,
             q => query.q,
-            status => query.status,
+            // `status` is the shared flash message, which this would replace.
+            statusFilter => query.status,
         },
     ))
 }

@@ -22,10 +22,10 @@ interface Props {
     /** Whether entries of this type are drafts or published, and so can be filtered by it. */
     publishes: boolean;
     q: string | null;
-    status: PublicationStatus | null;
+    statusFilter: PublicationStatus | null;
 }
 
-export default function Index({ contentType, entries, links, publishes, q, status }: Props) {
+export default function Index({ contentType, entries, links, publishes, q, statusFilter: status }: Props) {
     const { label, plural, adminPath } = contentType;
     const filtered = q !== null || status !== null;
 
