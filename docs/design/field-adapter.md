@@ -206,6 +206,7 @@ pub trait ContentType: Model + RouteModel + Serialize {
     const PUBLIC_PATH: &'static str;
     const CREATED_MESSAGE: &'static str = "Saved.";
     const UPDATED_MESSAGE: &'static str = "Changes saved.";
+    const CREATE_LABEL: &'static str = "Save"; // "Save draft" for types that publish
 
     fn fields() -> Fields<Self>;
     fn title(&self) -> &str;
@@ -268,7 +269,7 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
 ```json
 {
   "schemaVersion": 1,
-  "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "publicPath": "/articles/" },
+  "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "createLabel": "Save draft", "publicPath": "/articles/" },
   "fields": [
     { "name": "title", "kind": "text", "label": "Title", "required": true, "initial": "", "config": { "maxLength": 255, "multiline": false } },
     { "name": "slug", "kind": "slug", "label": "Slug", "required": true, "initial": "",
@@ -368,6 +369,8 @@ A linked field whose value is made of parts may add rules at paths below its nam
 
 - After a successful `put`, the server's saved values become the new baseline for any field the user hasn't edited since sending. This covers the trimmed title and the lowercased slug.
 - A widget's `onLoad` value becomes that field's default, so a freshly mounted rich-text editor doesn't mark the form dirty.
+
+**Unsaved changes.** While the form is dirty, `useUnsavedWarning` asks before an Inertia visit, before Back and Forward, and before the browser unloads the page. A request that leaves the form on screen, such as its own save or Publish, spreads `keepsForm` into its visit options to go without asking. Inertia 3 has no cancellable event for Back and Forward, so `watchHistory`, called before `createInertiaApp`, registers a `popstate` listener ahead of Inertia's and stops the event there when the editor stays.
 
 `Admin/Entries/{Index,Create,Edit}.tsx` replace the three Article admin pages. `Edit` shows `StatusBadge` and `PublicationControls` when `entry.publication` is present. `PublicationControls` takes its publication URL and public URL from props instead of hard-coding `/admin/articles/` and `/articles/`, and `ArticleStatus` becomes `PublicationStatus`.
 
@@ -595,7 +598,7 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **The admin home.** `entries::routes::<M>(route, index)` takes the index handler. Article passes `admin::home`, the concrete `#[laravel::auth::page(home)]` wrapper from Section 2 point 1; other types pass `entries::index::<M>`. The same wrapper is the default target of `Redirect::intended` after sign-in.
 - **Part of Phase 4 came forward.** The generic Edit page can't name Article, so Phase 3 added `ContentType::publication()` (default `None`, Article overrides it), the `Publication` props type, `ContentType::public_url()`, and `PublicationControls` and `StatusBadge` taking their URL and status from props (`ArticleStatus` became the generated `PublicationStatus`). Phase 4 still adds `Publishable`, moves `Status` and replaces `article_publication` with the generic sub-resource.
 - **`ContentType` grew** `LABEL`, `PLURAL`, `ADMIN_PATH`, `CREATED_MESSAGE` and `UPDATED_MESSAGE` as in 4.3, plus `admin_index()` (the index query and its order, in place of `query()` or `admin_order`), `title()` and `updated_at()` for the index rows. `PUBLIC_PATH` wasn't needed: `public_url()` and the slug's `prefix` cover it.
-- **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
+- **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`, `createLabel`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
 - **One more test edit** than Section 7 lists: `tests/sessions.rs` asserted the `Admin/Articles/Index` component.
 
 ### What Phase 4 built differently

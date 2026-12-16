@@ -1,6 +1,7 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useId, useState, type FormEvent } from 'react';
 
+import { keepsForm } from '@/components/admin/useUnsavedWarning';
 import type { Publication } from '@/components/fields/schema';
 import { formatLocalTime, useTimeZone } from '@/lib/date';
 
@@ -20,7 +21,7 @@ const button =
 const secondary = `${button} border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-60`;
 
 // preserveState keeps the form mounted, so unsaved edits survive the visit...
-const visit = { preserveScroll: true, preserveState: true };
+const visit = { ...keepsForm, preserveScroll: true, preserveState: true };
 
 export default function PublicationControls({ url, publicUrl, previewUrl, publication, unsaved, saving }: Props) {
     const { status, publishedAt, canSchedule } = publication;

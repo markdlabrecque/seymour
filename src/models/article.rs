@@ -50,6 +50,7 @@ impl ContentType for Article {
     const PLURAL: &'static str = "Articles";
     const ADMIN_PATH: &'static str = "articles";
     const CREATED_MESSAGE: &'static str = "Draft saved.";
+    const CREATE_LABEL: &'static str = "Save draft";
     const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
 
     fn fields() -> Fields<Self> {

@@ -60,4 +60,4 @@ export type Publication = { status: PublicationStatus, publishedAt: string | nul
 
 export type Entry = { id: number, values: Record<string, unknown>, publicUrl: string | null, previewUrl: string | null, publication: Publication | null, };
 
-export type ContentType = { label: string, plural: string, adminPath: string, };
+export type ContentType = { label: string, plural: string, adminPath: string, createLabel: string, };

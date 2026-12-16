@@ -35,6 +35,8 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
     const ADMIN_PATH: &'static str;
     const CREATED_MESSAGE: &'static str = "Saved.";
     const UPDATED_MESSAGE: &'static str = "Changes saved.";
+    /// The label of the button that saves a new entry.
+    const CREATE_LABEL: &'static str = "Save";
 
     /// The columns that no field writes, such as the key, the publication state and the
     /// timestamps. `every_content_type_matches_its_table` checks that each model column is either
