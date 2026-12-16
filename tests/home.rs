@@ -226,6 +226,9 @@ async fn the_front_page_shows_each_summary_and_image(app: Application) -> larave
         .await
         .assert_inertia()
         .equals("articles.0.summary", "A summary.")
-        .equals("articles.0.image.url", storage::disk("public")?.url("media/sky.jpg").await?);
+        .equals(
+            "articles.0.image.url",
+            storage::disk("public")?.url("media/sky.jpg").await?,
+        );
     Ok(())
 }
