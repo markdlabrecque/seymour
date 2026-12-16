@@ -57,7 +57,7 @@ async fn editors_can_save_a_draft_page_and_update_it(app: Application) -> larave
         .await
         .assert_inertia()
         .component("Admin/Entries/Create")
-        .has_count("fields", 4)
+        .has_count("fields", 5)
         .equals("fields.1.config.prefix", "/")
         .equals("fields.3.name", "show_in_nav")
         .equals("fields.3.kind", "boolean")

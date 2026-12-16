@@ -10,6 +10,9 @@ use serde_json::Value;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
 use crate::models::Media;
 
+/// Where the media widgets read the library and upload to it.
+pub(super) const LIBRARY_URL: &str = "/admin/media";
+
 /// An optional image from the media library, stored as its key in a foreign key column.
 ///
 /// The column's foreign key sets it to `null` when the media is deleted.
@@ -64,7 +67,7 @@ impl<M: ContentType> Field<M> for MediaField<M> {
 
     fn config(&self, _entry: Option<&M>) -> MediaConfig {
         MediaConfig {
-            library_url: "/admin/media".to_owned(),
+            library_url: LIBRARY_URL.to_owned(),
         }
     }
 

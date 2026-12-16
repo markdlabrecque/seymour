@@ -20,7 +20,7 @@ impl<M: ContentType> Fields<M> {
         let fields = M::fields();
         fields.normalize(&mut input);
 
-        let mut errors = match fields.rules(entry).validate(&input).await {
+        let mut errors = match fields.rules(entry, &input).validate(&input).await {
             Ok(()) => InvalidInput::new(),
             Err(ValidationError::Invalid(errors)) => errors,
             Err(ValidationError::Failed(error)) => return Err(error),
@@ -76,13 +76,17 @@ impl<M: ContentType> Fields<M> {
         Ok(values)
     }
 
-    fn rules(&self, entry: Option<&M>) -> Rules {
+    fn rules(&self, entry: Option<&M>, input: &Map<String, Value>) -> Rules {
         self.iter().fold(Rules::new(), |rules, field| {
             let name = field.name();
             let presence = field.is_required().then(Rule::required);
             let rules = rules
                 .field(name, presence.into_iter().chain(field.rules(entry)).collect::<Vec<_>>())
                 .label(name, field.label().to_lowercase());
+            let rules = match input.get(name) {
+                Some(value) => field.rules_below(rules, value),
+                None => rules,
+            };
 
             if field.is_nullable() {
                 rules.nullable(name)

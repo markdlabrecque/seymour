@@ -30,7 +30,7 @@ A second type such as Page would copy every row of that table. The owner has dec
 
 - Editors creating types or fields at runtime.
 - Revisions and edit history. The owner has ruled them out for now (Section 9, decision 6).
-- Translations, repeaters (a list of grouped inputs) and media upload. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
+- Translations, media upload, and repeaters (a list of grouped inputs) other than the rows of an image and text that Phase 11 builds. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
 - Per-field rich-text profiles. Every rich-text field uses the one allowed set that `RichText` defines (decision 4).
 - A proc macro that declares a model and its fields together (decision 5).
 - Generic public templates. Public pages stay hand-written per type, because they are design work rather than CRUD.
@@ -246,12 +246,13 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
 | `Tags` (a linked field, Article only) | none: rows of `tags` and the `article_tag` join table | `normalize` trims, collapses inner spaces and drops blanks and repeats that differ only in case; a rule allows at most 10 tags of 50 characters; `decode` yields the names | `tags`: chips with remove buttons, an input that adds on Enter, comma or leaving the box, and suggestions from `GET /admin/articles/tags?q=` | none: public handlers call `tag_names` for a whole slice with one query |
+| `ImageTexts` (a linked field, Page only) | none: rows of `page_image_texts`, each with an `image_id` foreign key that is set to `null` when the media is deleted, `text` and `position` | `normalize` trims the text; a rule allows at most 30 rows; each row's image must exist and its text has at most 2000 characters; `decode` refuses unknown keys and drops rows with neither | `imageText`: the media picker beside a textarea per row, with add, remove, up and down | none: the public page handler loads the rows and then their images, two queries for any number of rows |
 
 `Reference` and `Media` show why storage stays per column. A foreign key with `constrained()` keeps the reference honest, and a JSON blob can't do that.
 
 **Linked fields.** `Field` is bound to one column of the entry's row. A tag list has no column: it lives in other tables, so it implements `LinkedField` instead and is added with `Fields::add_linked`. The pipeline decodes it like any field, but it saves it after the row, in the same transaction (`Decoded::create` and `Decoded::update` open one only when a linked field is present), so an error from the link save undoes the row. `Decoded::update` also compares what each linked field loads before and after the save, and moves `updated_at` when that is all that changed, so a linked field gets this without code of its own. The edit form calls `Fields::entry`, which asks a linked field to `load` its value for the entry; `load` takes a slice of entries so a caller with many entries pays one query. Use a column field when one value fits a column and a foreign key can't help, a linked field when the value is a set of rows that other pages list or rename.
 
-**Which storage for a list of words.** Typed words in a `jsonb` list on the entry need no core change, but each entry keeps its own copy, so correcting a spelling means editing every entry. Tags use a shared `tags` table instead (decision 7), so one rename reaches every article and its filtered list. A repeater of grouped inputs is a different case: its rows belong to one entry and don't need renaming everywhere, so it stays in a `jsonb` column.
+**Which storage for a list of words.** Typed words in a `jsonb` list on the entry need no core change, but each entry keeps its own copy, so correcting a spelling means editing every entry. Tags use a shared `tags` table instead (decision 7), so one rename reaches every article and its filtered list. A repeater of grouped inputs is a different case: its rows belong to one entry and don't need renaming everywhere. Rows of plain values may stay in a `jsonb` column. Rows that point at another table, such as an image and text, get their own table, so the pointer is a foreign key that the database keeps honest (decision 8).
 
 Rich text needs two changes on top of what exists:
 
@@ -344,7 +345,8 @@ export interface WidgetProps<K extends FieldKind> {
     value: FieldValue;         // each widget narrows its own value type
     onChange: (value: FieldValue) => void;
     onLoad: (value: FieldValue) => void; // rich text normalizes on mount
-    error: string | undefined;
+    error: string | undefined; // the first at the field's name or below it
+    errors: Record<string, string | undefined>; // every one, by path, such as image_texts.1.text
 }
 
 // registry.tsx: the mapped type makes tsc fail when a kind has no widget
@@ -356,6 +358,8 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
 ```
 
 The registry's `FieldWidget` checks the kind at runtime too. A kind the script has no widget for, such as one added by a deploy that an open page predates, renders an "Unknown field kind" notice in place of the widget instead of crashing the form; the field keeps its value and is sent back unchanged.
+
+A linked field whose value is made of parts may add rules at paths below its name with `LinkedField::rules_below`, and its widget receives every error below the name, so each part shows its own message.
 
 `EntryForm.tsx` replaces `ArticleForm.tsx`. It renders `fields.map(schema => widgets[schema.kind])`, and it takes over two behaviours from `ArticleForm`, applied to each field:
 
@@ -455,6 +459,8 @@ Nothing in `src/content/{field,fields_list,pipeline}.rs`, `entries.rs`, `EntryFo
 
 **The exception: linked fields.** A field with no column of its own (`Tags`, Phase 10) can't be written with the entry's row, so it needed the core to learn a second kind of field: `field.rs` (`LinkedField`, `LinkedWrite`, `Decoding`), `fields_list.rs` (`add_linked`), `pipeline.rs` (links saved after the row in the row's transaction) and `schema.rs` plus `entries.rs` (the edit form loads linked values before it draws). That is a one-off cost. A second linked field, such as categories, adds a field file and a widget and changes none of those files. Column fields still change none of them.
 
+The rows of an image and text (`ImageTexts`, Phase 11) are a stated exception to that. They needed two hooks on linked fields, both empty by default: `rules_below` (rules at paths below the name) and `uses_media` (the entries that use a media file, which `media_entries.rs` adds to its list). `EntryForm.tsx` also passes each widget every error below its name.
+
 ## 6. Publishing
 
 Page uses Article's draft and publish workflow (decision 2). Publishing is therefore generalized in Phase 4, the PR immediately before Page, using Article alone. Article's existing publication tests prove the extraction before Page depends on it.
@@ -551,6 +557,7 @@ The writing-tests rules mean a new end-to-end test is only worth it for the edit
 | 5 | Field names in both the `#[model]` struct and `fields()` | Accepted, with no proc macro | 4.3, Section 8 (B, C) |
 | 6 | Revisions and edit history | Not on the roadmap for now | Non-goals |
 | 7 | Where does a tag live? | A separate Tags list: a `tags` table with its own admin screen at `/admin/tags` and an `article_tag` join table. Renaming a tag once changes it on every article. Typed words in a `jsonb` list were the smaller alternative and were not chosen. | 4.4, Section 5, Phase 10 |
+| 8 | What do the first repeating rows hold? | An image and plain text, on pages. Each row is in a table of its own, so deleting media clears the image from it. A configurable repeater was not chosen. | 4.4, Section 5, Phase 11 |
 
 No questions are open. If decision 6 changes, it should be revisited before Reference and Media land, because revisions would add a table per type or a shared snapshot table.
 
@@ -571,6 +578,7 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 8 | `Reference<T>` | The field, the combobox widget, the lazy options prop or search route, and batch loading for public pages | Feature tests for `exists` validation and the options endpoint; a query-count check on the public page |
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
 | 10 | Tags | A `Tag` content type (`name`, unique ignoring case) with admin at `/admin/tags`; the `article_tag` join table with `position` and cascading foreign keys; linked fields in the core (4.4, Section 5); the `Tags` field and widget; `GET /admin/articles/tags?q=` for signed-in editors; `/articles?tag=` for published articles; tags linked on the article page; demo content. Out of scope: deleting or merging tags, tags on pages. | `tests/article_tags.rs`: tags save, change and clear; the limits are refused at the field; a rename reaches every article and its filtered list; a failed link save leaves the article unchanged; tags for three articles load in one query; drafts are never listed; guests can't read suggestions. The generated types and `scripts/check` pass. |
+| 11 | Rows of images and text on pages | The `page_image_texts` table; the `ImageTexts` linked field and widget; the two linked-field hooks and the form change (Section 5); the rows under the page body; demo content. Out of scope: rows on articles, a configurable repeater, formatted text, captions, image side or size, dragging. | `tests/page_image_texts.rs`: rows save, reorder and clear; deleting media keeps each row's text; a delete during a save refuses it; bad cells report in every row; a rows-only save moves `updated_at`; thirty rows take two queries. A browser check by keyboard and at desktop and phone widths. |
 
 ### What Phase 3 built differently
 
@@ -624,6 +632,11 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 - **A tag with no articles stays.** Clearing an article's tags removes links only; Tags has no delete yet.
 - **`/articles?tag=` compares ignoring capitals**, so a link survives a rename of capitals only. A rename to another word changes the address, and the old address lists nothing.
 - **Public handlers load tags with `tag_names`**, one query for any number of articles, and `Fields::public_values` shows `null` for a linked field, as it does for a reference.
+
+### What Phase 11 built differently
+
+- **Blank rows are dropped in `decode`, not in `normalize`.** Dropping them before the rules ran would renumber the rows, and an error would show on the wrong one in the editor. So a blank row counts toward the limit of 30.
+- **The media widget was split.** `MediaWidget.tsx` exports `useMediaLibrary` and `ImagePicker`, so that all the rows share one read of the library.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 

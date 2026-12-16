@@ -32,8 +32,8 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     const outdated = schemaVersion !== FIELD_SCHEMA_VERSION;
 
     // A field owns its name and every path below it, such as `body.content.0`.
-    function errorFor(name: string) {
-        return Object.entries(errors).find(([key]) => key === name || key.startsWith(`${name}.`))?.[1];
+    function errorsFor(name: string) {
+        return Object.fromEntries(Object.entries(errors).filter(([key]) => key === name || key.startsWith(`${name}.`)));
     }
 
     function submit(event: FormEvent) {
@@ -72,19 +72,24 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     This editor is out of date for the server. Reload the page before making changes.
                 </p>
             )}
-            {fields.map((schema) => (
-                <FieldWidget
-                    key={schema.name}
-                    schema={schema}
-                    value={form.data[schema.name] ?? null}
-                    onChange={(value) => form.setData(schema.name, value)}
-                    onLoad={(value) => {
-                        form.setData(schema.name, value);
-                        form.setDefaults(schema.name, value);
-                    }}
-                    error={errorFor(schema.name)}
-                />
-            ))}
+            {fields.map((schema) => {
+                const below = errorsFor(schema.name);
+
+                return (
+                    <FieldWidget
+                        key={schema.name}
+                        schema={schema}
+                        value={form.data[schema.name] ?? null}
+                        onChange={(value) => form.setData(schema.name, value)}
+                        onLoad={(value) => {
+                            form.setData(schema.name, value);
+                            form.setDefaults(schema.name, value);
+                        }}
+                        error={Object.values(below)[0]}
+                        errors={below}
+                    />
+                );
+            })}
             <div className="flex items-center gap-3">
                 <button
                     type="submit"

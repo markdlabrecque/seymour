@@ -19,7 +19,10 @@ export interface WidgetProps<K extends FieldKind = FieldKind> {
     onChange: (value: FieldValue) => void;
     /** A widget that normalizes its value on mount reports it here, so the form doesn't start dirty. */
     onLoad: (value: FieldValue) => void;
+    /** The first error at the field's name or below it. */
     error: string | undefined;
+    /** Every error at the field's name or below it, by its path, such as `image_texts.1.text`. */
+    errors: Record<string, string | undefined>;
 }
 
 export const inputClass =

@@ -1,11 +1,11 @@
 use laravel::db::Builder;
 use laravel::head::Head;
-use laravel::model::Column;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Column, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::content::fields::{Boolean, RichTextField, Slug, Text};
+use crate::content::fields::{Boolean, ImageTexts, RichTextField, Slug, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::models::PageImageText;
 use crate::routes::web::RESERVED;
 use crate::support::RichText;
 
@@ -23,6 +23,9 @@ pub struct Page {
     pub published_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[has_many]
+    pub image_texts: HasMany<PageImageText>,
 }
 
 impl ContentType for Page {
@@ -47,6 +50,7 @@ impl ContentType for Page {
             )
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
             .add(Boolean::new(Self::show_in_nav, "Show in navigation"))
+            .add_linked(ImageTexts::new("Images and text"))
     }
 
     fn query() -> Builder<Self> {

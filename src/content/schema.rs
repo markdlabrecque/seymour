@@ -120,7 +120,8 @@ mod tests {
     use super::*;
     use crate::content::AnyField;
     use crate::content::fields::{
-        BooleanConfig, DateConfig, MediaConfig, ReferenceConfig, RichTextConfig, SlugConfig, TagsConfig, TextConfig,
+        BooleanConfig, DateConfig, ImageTextConfig, MediaConfig, ReferenceConfig, RichTextConfig, SlugConfig,
+        TagsConfig, TextConfig,
     };
     use crate::models::{Article, Page, Tag};
 
@@ -143,6 +144,7 @@ mod tests {
             kind::<DateConfig>(config),
             kind::<ReferenceConfig>(config),
             kind::<MediaConfig>(config),
+            kind::<ImageTextConfig>(config),
             kind::<TagsConfig>(config),
         ]
     }

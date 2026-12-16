@@ -63,6 +63,14 @@ async fn the_demo_pages_show_one_in_the_navigation_and_keep_a_draft_hidden(app: 
             .assert_inertia()
             .equals("siteNav", serde_json::json!([{ "label": "About", "href": "/about" }]));
     }
+    // Issue #54: the demo content has rows of images and text.
+    let image = storage::disk("public")?.url("media/demo-mountains.jpg").await?;
+    app.get("/about")
+        .await
+        .assert_inertia()
+        .has_count("image_texts", 2)
+        .equals("image_texts.0.image.url", image.as_str())
+        .equals("image_texts.1.image", serde_json::Value::Null);
     app.get("/contact").await.assert_not_found();
     Ok(())
 }

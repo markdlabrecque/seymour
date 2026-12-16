@@ -3,9 +3,9 @@ use laravel::inertia::{self, Page as InertiaPage};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::content::fields::is_slug;
+use crate::content::fields::{PublicImage, is_slug, public_images};
 use crate::content::{ContentType, Publishable};
-use crate::models::Page;
+use crate::models::{Page, PageImageText};
 
 /// The web fallback, which answers `/{slug}` for a published page.
 ///
@@ -22,7 +22,37 @@ pub async fn show(request: Request) -> laravel::Result<InertiaPage> {
     };
 
     head::merge(&page);
-    Ok(inertia::render("Pages/Show", Page::fields().public_values(&page)?))
+    let mut values = Page::fields().public_values(&page)?;
+    values.insert(
+        "image_texts".to_owned(),
+        serde_json::to_value(image_texts(&page).await?)?,
+    );
+
+    Ok(inertia::render("Pages/Show", values))
+}
+
+#[derive(Serialize)]
+struct ImageText {
+    image: Option<PublicImage>,
+    text: Option<String>,
+}
+
+/// The page's rows as visitors see them, from one query for the rows and one for their images.
+async fn image_texts(page: &Page) -> laravel::Result<Vec<ImageText>> {
+    let rows = PageImageText::query()
+        .filter(PageImageText::page_id.eq(page.id))
+        .order_by(PageImageText::position.asc())
+        .get()
+        .await?;
+    let images = public_images(&rows, PageImageText::image_id).await?;
+
+    Ok(rows
+        .into_iter()
+        .zip(images)
+        // Deleting media can leave a row with nothing in it until the next save.
+        .filter(|(row, image)| image.is_some() || row.text.is_some())
+        .map(|(row, image)| ImageText { image, text: row.text })
+        .collect())
 }
 
 async fn published_page(path: &str) -> laravel::Result<Page> {

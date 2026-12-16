@@ -1,9 +1,9 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use laravel::db::IntoExpr;
+use laravel::db::{Condition, IntoExpr};
 use laravel::model::{Column, CreateBuilder, UpdateBuilder};
-use laravel::validation::Rule;
+use laravel::validation::{Rule, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -121,6 +121,16 @@ pub trait LinkedField<M: ContentType>: Send + Sync + 'static {
 
     fn rules(&self, entry: Option<&M>) -> Vec<Rule>;
 
+    /// Adds rules at paths below the name, such as `image_texts.1.text`, for a value made of parts.
+    fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
+        rules
+    }
+
+    /// The condition for entries that use the media file `media` through this field.
+    fn uses_media(&self, _media: u64) -> Option<Condition> {
+        None
+    }
+
     /// Turns the submitted value into the write that saves it, once the rules have passed.
     ///
     /// # Errors
@@ -216,6 +226,16 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     ///
     /// Returns the field's [`FieldError`] when decoding or a check fails.
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError>;
+
+    /// A linked field's [`LinkedField::rules_below`].
+    fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
+        rules
+    }
+
+    /// A linked field's [`LinkedField::uses_media`].
+    fn uses_media(&self, _media: u64) -> Option<Condition> {
+        None
+    }
 
     /// Whether the field is a [`LinkedField`], which has no column.
     fn is_linked(&self) -> bool {
@@ -363,6 +383,14 @@ impl<M: ContentType, F: LinkedField<M>> AnyField<M> for Linked<F> {
 
     fn decode(&self, value: Value, _entry: Option<&M>) -> Result<Decoding<M>, FieldError> {
         self.0.decode(value).map(Decoding::Linked)
+    }
+
+    fn rules_below(&self, rules: Rules, value: &Value) -> Rules {
+        self.0.rules_below(rules, value)
+    }
+
+    fn uses_media(&self, media: u64) -> Option<Condition> {
+        self.0.uses_media(media)
     }
 
     fn is_linked(&self) -> bool {

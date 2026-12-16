@@ -15,34 +15,64 @@ async function fetchLibrary(url: string, signal: AbortSignal): Promise<MediaItem
     return (await response.json()) as MediaItem[];
 }
 
-/** Picks an image from the media library, or uploads one into it, and stores its id. */
-export default function MediaWidget({ schema, value, onChange, error }: WidgetProps<'media'>) {
-    const { name, label, config } = schema;
-    const selectedId = typeof value === 'number' ? value : null;
-
-    const [open, setOpen] = useState(false);
-    const [library, setLibrary] = useState<MediaItem[] | null>(null);
+/**
+ * The media library, read each time `wants` turns true, which it decides from what has been read
+ * so far. `add` puts an upload at the top without another read.
+ */
+export function useMediaLibrary(url: string, wants: (items: MediaItem[] | null) => boolean) {
+    const [items, setItems] = useState<MediaItem[] | null>(null);
     const [failed, setFailed] = useState(false);
-    const toggle = useRef<HTMLButtonElement>(null);
-
-    const selected = library?.find((item) => item.id === selectedId);
-    // A stored id arrives without its file, so the library is read for it too.
-    const wanted = open || (selectedId !== null && !selected);
+    const wanted = wants(items);
 
     useEffect(() => {
         if (!wanted) return;
         const controller = new AbortController();
-        fetchLibrary(config.libraryUrl, controller.signal)
+        fetchLibrary(url, controller.signal)
             .then((found) => {
-                setLibrary(found);
+                setItems(found);
                 setFailed(false);
             })
             .catch(() => !controller.signal.aborted && setFailed(true));
         return () => controller.abort();
-    }, [config.libraryUrl, wanted]);
+    }, [url, wanted]);
+
+    function add(item: MediaItem) {
+        setItems((current) => [item, ...(current ?? []).filter((other) => other.id !== item.id)]);
+    }
+
+    return { items, failed, add };
+}
+
+interface ImagePickerProps {
+    name: string;
+    label: string;
+    libraryUrl: string;
+    library: ReturnType<typeof useMediaLibrary>;
+    value: number | null;
+    onChange: (value: number | null) => void;
+    error: string | undefined;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}
+
+/** The chosen image with its buttons, and the panel that picks from the library or uploads into it. */
+export function ImagePicker({
+    name,
+    label,
+    libraryUrl,
+    library,
+    value,
+    onChange,
+    error,
+    open,
+    onOpenChange,
+}: ImagePickerProps) {
+    const toggle = useRef<HTMLButtonElement>(null);
+    const { items, failed } = library;
+    const selected = items?.find((item) => item.id === value);
 
     function close() {
-        setOpen(false);
+        onOpenChange(false);
         toggle.current?.focus();
     }
 
@@ -51,8 +81,8 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
         close();
     }
 
-    const upload = useMediaUpload(config.libraryUrl, (item) => {
-        setLibrary((current) => [item, ...(current ?? []).filter((other) => other.id !== item.id)]);
+    const upload = useMediaUpload(libraryUrl, (item) => {
+        library.add(item);
         pick(item);
     });
 
@@ -72,7 +102,7 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
     return (
         <fieldset aria-describedby={error ? errorId(name) : undefined}>
             <legend className="text-sm font-medium">{label}</legend>
-            {selectedId !== null && (
+            {value !== null && (
                 <div className="mt-1">
                     {selected ? (
                         <figure className="max-w-xs">
@@ -88,13 +118,11 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
                             </figcaption>
                         </figure>
                     ) : (
-                        <p className="text-sm text-zinc-500">
-                            {library || failed ? `Image ${selectedId}` : 'Loading image…'}
-                        </p>
+                        <p className="text-sm text-zinc-500">{items || failed ? `Image ${value}` : 'Loading image…'}</p>
                     )}
                 </div>
             )}
-            <div className={`${selectedId === null ? 'mt-1' : 'mt-2'} flex flex-wrap gap-2`}>
+            <div className={`${value === null ? 'mt-1' : 'mt-2'} flex flex-wrap gap-2`}>
                 <button
                     ref={toggle}
                     id={name}
@@ -103,13 +131,13 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
                     aria-controls={panelId}
                     onClick={() => {
                         upload.setOutcome(null);
-                        setOpen(!open);
+                        onOpenChange(!open);
                     }}
                     className={button}
                 >
-                    {open ? 'Close library' : selectedId === null ? 'Choose image' : 'Change image'}
+                    {open ? 'Close library' : value === null ? 'Choose image' : 'Change image'}
                 </button>
-                {selectedId !== null && (
+                {value !== null && (
                     <button
                         type="button"
                         onClick={() => {
@@ -136,17 +164,17 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
                     onKeyDown={onKeyDown}
                     className="mt-2 space-y-4 rounded-lg border border-zinc-200 bg-white p-4"
                 >
-                    {library === null ? (
+                    {items === null ? (
                         !failed && <p className="text-sm text-zinc-500">Loading the library…</p>
-                    ) : library.length === 0 ? (
+                    ) : items.length === 0 ? (
                         <p className="text-sm text-zinc-500">No images yet. Upload one below.</p>
                     ) : (
                         <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-auto p-1 sm:grid-cols-4">
-                            {library.map((item) => (
+                            {items.map((item) => (
                                 <li key={item.id}>
                                     <button
                                         type="button"
-                                        aria-pressed={item.id === selectedId}
+                                        aria-pressed={item.id === value}
                                         onClick={() => pick(item)}
                                         className="block w-full overflow-hidden rounded-md border border-zinc-200 bg-zinc-100 text-left hover:border-zinc-500 focus-visible:outline-2 focus-visible:outline-zinc-900 aria-pressed:border-zinc-900 aria-pressed:ring-2 aria-pressed:ring-zinc-900"
                                     >
@@ -175,5 +203,32 @@ export default function MediaWidget({ schema, value, onChange, error }: WidgetPr
                 </div>
             )}
         </fieldset>
+    );
+}
+
+/** Picks an image from the media library, or uploads one into it, and stores its id. */
+export default function MediaWidget({ schema, value, onChange, error }: WidgetProps<'media'>) {
+    const { name, label, config } = schema;
+    const selectedId = typeof value === 'number' ? value : null;
+
+    const [open, setOpen] = useState(false);
+    // A stored id arrives without its file, so the library is read for it too.
+    const library = useMediaLibrary(
+        config.libraryUrl,
+        (items) => open || (selectedId !== null && !items?.some((item) => item.id === selectedId)),
+    );
+
+    return (
+        <ImagePicker
+            name={name}
+            label={label}
+            libraryUrl={config.libraryUrl}
+            library={library}
+            value={selectedId}
+            onChange={onChange}
+            error={error}
+            open={open}
+            onOpenChange={setOpen}
+        />
     );
 }
