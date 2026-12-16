@@ -144,7 +144,7 @@ Under M1 (b), `url` becomes `temporary_url(path, ..)`, which is signed and expir
 
 As built (phase P6), in `src/content/fields/media.rs`:
 
-- `public_images` loads the media for a slice of entries in one query, as `published_targets` does for references. The article page is the only page that uses it; the article list shows no images.
+- `public_images` loads the media for a slice of entries in one query, as `published_targets` does for references. The article page uses it for its one article, and the article list for the thumbnail beside each row. A thumbnail has an empty `alt`, because the title beside it names the article.
 - `srcset` lists each variant with its width, then the original with its own, because a browser ignores `src` beside width descriptors. It is `null` when there are no variants.
 - `alt` is empty for a decorative image, and for one with no alt text.
 

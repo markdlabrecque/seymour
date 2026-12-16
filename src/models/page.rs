@@ -110,7 +110,9 @@ impl Publishable for Page {
 
 impl From<&Page> for Head {
     fn from(page: &Page) -> Self {
-        Head::new().title(&page.title)
+        Head::new()
+            .title(&page.title)
+            .description(page.body.excerpt(RichText::DESCRIPTION_CHARS))
     }
 }
 

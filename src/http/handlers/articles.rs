@@ -1,11 +1,12 @@
 use laravel::db::{self, col};
+use laravel::head::{self, Head, OgImage};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::content::Publishable;
-use crate::content::fields::{public_image_texts, public_images, published_targets, tag_names};
+use crate::content::fields::{PublicImage, public_image_texts, public_images, published_targets, tag_names};
 use crate::models::Article;
 use crate::support::escape_like;
 
@@ -15,6 +16,15 @@ struct Summary {
     title: String,
     slug: String,
     published_at: Option<Timestamp>,
+}
+
+/// An article as the list shows it.
+#[derive(Serialize)]
+struct Row {
+    #[serde(flatten)]
+    article: Summary,
+    summary: Option<String>,
+    image: Option<PublicImage>,
 }
 
 /// `tag` lists the published articles with that tag, ignoring capitals.
@@ -33,18 +43,32 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             .filter(col("tags.name").like(escape_like(tag)));
         found = found.filter(col("articles.id").is_in(tagged));
     }
-    let articles: Vec<Summary> = found
+    let found = found
         .order_by(Article::published_at.desc())
         .order_by(Article::id.desc())
         .get()
-        .await?
+        .await?;
+
+    let images = public_images(&found, Article::image_id).await?;
+    let articles: Vec<Row> = found
         .into_iter()
-        .map(|article| Summary {
-            title: article.title,
-            slug: article.slug,
-            published_at: article.published_at,
+        .zip(images)
+        .map(|(article, image)| Row {
+            article: Summary {
+                title: article.title,
+                slug: article.slug,
+                published_at: article.published_at,
+            },
+            summary: article.summary,
+            image,
         })
         .collect();
+
+    let title = match &query.tag {
+        Some(tag) => format!("Articles tagged “{tag}”"),
+        None => "Articles".to_owned(),
+    };
+    head::merge(Head::new().title(title));
 
     Ok(inertia::render("Articles/Index", props! { articles, tag => query.tag }))
 }
@@ -68,6 +92,15 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
         .await?
         .pop()
         .flatten();
+
+    head::merge(&article);
+    if let Some(image) = &image {
+        let mut preview = OgImage::new(&image.url);
+        if !image.alt.is_empty() {
+            preview = preview.alt(&image.alt);
+        }
+        head::merge(Head::new().og_image(preview));
+    }
 
     let image_texts = public_image_texts(&article).await?;
     let tags = tag_names(&[article.id]).await?.remove(&article.id).unwrap_or_default();

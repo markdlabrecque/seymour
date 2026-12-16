@@ -3,7 +3,7 @@
 
 export const FIELD_SCHEMA_VERSION = 1;
 
-export type TextConfig = { maxLength: number | null, };
+export type TextConfig = { maxLength: number | null, multiline: boolean, };
 
 export type SlugConfig = { maxLength: number, prefix: string, locked: boolean, hint: string, lockedHint: string, 
 /**
