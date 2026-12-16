@@ -191,6 +191,8 @@ impl Tags {
             if !self.0.contains_key(name) {
                 let tag = create!(Tag {
                     name: *name,
+                    status: Status::Published,
+                    published_at: article.created_at,
                     created_at: article.created_at,
                     updated_at: article.created_at,
                 })

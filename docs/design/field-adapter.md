@@ -223,7 +223,7 @@ pub trait ContentType: Model + RouteModel + Serialize {
 **What stays hand-written per type:**
 
 - The `#[model]` struct, its enums, factory and migration.
-- Domain rules that are not field rules. Publishing is shared through `Publishable` (Section 6), because Article and Page use the same workflow. Each type still opts in, and its public handlers decide what visitors see. The slug lock moves into `Slug::locked_when`, which Page reuses with the same predicate.
+- Domain rules that are not field rules. Publishing is shared through `Publishable` (Section 6), because Article, Page and Tag use the same workflow. Each type still opts in, and its public handlers decide what visitors see. The slug lock moves into `Slug::locked_when`, which Page reuses with the same predicate.
 - Public pages and their handlers, which use `public_value` helpers.
 - Extra admin actions as focused sub-resources, such as `article_publication` today.
 
@@ -493,8 +493,8 @@ pub trait Publishable: ContentType {
 ```
 
 - `admin::entry_publication::{routes, store, destroy}::<M: Publishable>` replaces `article_publication`. `store` sets `Published` and sets `published_at` only when it is empty. `destroy` sets `Draft` and keeps `published_at`, except for a scheduled entry, which was never live: its `published_at` is cleared. It writes through `UpdateBuilder::set`, which Phase 1 verified (point 2 in Section 2). The `POST` and `DELETE {member}/publication` URIs stay the same.
-- Flash messages come from `M::LABEL`, such as `"{label} published."` and `"{label} unpublished. Its address stays reserved."`, so Article's wording doesn't change. The slug widget's hints use the lowercase label in the same way ("It locks when the page is first published.").
-- `Status` moves from `src/models/article.rs` to `src/content/publication.rs`. `crate::models` re-exports it, so `app::models::Status` keeps working in tests. Page stores it in the same kind of `status` text column, with a default of `draft`.
+- Flash messages come from `M::LABEL`, such as `"{label} published."` and `"{label} unpublished. Its address stays reserved."`, so Article's wording doesn't change. A type that sets `RESERVES_ADDRESS` to `false`, as Tag does, gets the message without its second sentence. The slug widget's hints use the lowercase label in the same way ("It locks when the page is first published.").
+- `Status` moves from `src/models/article.rs` to `src/content/publication.rs`. `crate::models` re-exports it, so `app::models::Status` keeps working in tests. Page stores it in the same kind of `status` text column, with a default of `draft`. Tag's column defaults to `published` (see below).
 - `ContentType::publication(&self) -> Option<Publication>` defaults to `None`. Without specialization there is no blanket impl, so each `Publishable` type overrides it in one line, and the generic Edit page reads `entry.publication` from it.
 - Scheduling is `status` `published` with a `published_at` in the future, so there is no extra column or job. Every public read must use `published()`. `store` takes an optional `publish_at`, which must be in the future. It is allowed only for types with `SCHEDULABLE` (Article and Page) and only for entries that have never been live, since a new time would overwrite the first-published one and unlock the slug. `Publication.status` is `draft`, `scheduled` or `published`.
 - Both types lock their slug with `Slug::locked_when(Self::was_published)`. Article's `is_slug_locked` from Phase 1 is removed.
@@ -641,7 +641,13 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 - **Saving matches names to tags ignoring capitals.** A name that differs from an existing tag only in capitals links that tag and keeps its spelling. The unique index is on `lower(name)`, which the schema builder can't express, so the migration adds it with one raw statement. `Text::unique_ignoring_case` is the matching rule, and it ignores the entry being edited.
 - **A tag with no articles stays.** Clearing an article's tags removes links only; Tags has no delete yet.
 - **`/articles?tag=` compares ignoring capitals**, so a link survives a rename of capitals only. A rename to another word changes the address, and the old address lists nothing.
-- **Public handlers load tags with `tag_names`**, one query for any number of articles, and `Fields::public_values` shows `null` for a linked field, as it does for a reference.
+- **Public handlers load tags with `published_tag_names`**, one query for any number of articles, and `Fields::public_values` shows `null` for a linked field, as it does for a reference.
+
+### Unpublishing tags
+
+- **A tag starts published.** `Tag` implements `Publishable`, but it has no draft step: the `status` column defaults to `published` and `published_at` to the current time, so the Tags screen and an article's tag box need no code for it. The migration dates the tags that already existed from their `created_at`. A tag can't be scheduled, so its public reads filter on `status` alone.
+- **Unpublishing hides a tag from visitors and keeps its links.** Article pages load tags with `published_tag_names`, and `/articles?tag=` lists nothing for an unpublished tag, as for an unknown one. The articles themselves stay published.
+- **The article form shows every tag**, through `tag_names`, because saving writes back what the form holds. Suggestions leave unpublished tags out. Typing the name of one links it and leaves it unpublished.
 
 ### What Phase 11 built differently
 

@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::content::Publishable;
-use crate::content::fields::{PublicImage, public_image_texts, public_images, published_targets, tag_names};
+use crate::content::fields::{PublicImage, public_image_texts, public_images, published_tag_names, published_targets};
+use crate::content::{Publishable, Status};
 use crate::models::Article;
 use crate::support::escape_like;
 
@@ -27,7 +27,7 @@ struct Row {
     image: Option<PublicImage>,
 }
 
-/// `tag` lists the published articles with that tag, ignoring capitals.
+/// `tag` lists the published articles with that published tag, ignoring capitals.
 #[laravel::query]
 pub struct IndexQuery {
     #[validate(max_length(255))]
@@ -40,7 +40,8 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         let tagged = db::table("article_tag")
             .select(["article_tag.article_id"])
             .join("tags", col("tags.id").eq(col("article_tag.tag_id")))
-            .filter(col("tags.name").like(escape_like(tag)));
+            .filter(col("tags.name").like(escape_like(tag)))
+            .filter(col("tags.status").eq(Status::Published));
         found = found.filter(col("articles.id").is_in(tagged));
     }
     let found = found
@@ -103,7 +104,10 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
     }
 
     let image_texts = public_image_texts(&article).await?;
-    let tags = tag_names(&[article.id]).await?.remove(&article.id).unwrap_or_default();
+    let tags = published_tag_names(&[article.id])
+        .await?
+        .remove(&article.id)
+        .unwrap_or_default();
 
     Ok(inertia::render(
         "Articles/Show",

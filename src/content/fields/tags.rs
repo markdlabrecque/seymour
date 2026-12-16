@@ -6,7 +6,7 @@ use laravel::validation::{self, Rule, RuleError, ValidationRule};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::content::{BoxFuture, FieldConfig, FieldError, LinkedField, LinkedWrite};
+use crate::content::{BoxFuture, FieldConfig, FieldError, LinkedField, LinkedWrite, Status};
 use crate::models::{Article, MAX_TAG_NAME_LENGTH};
 use crate::support::escape_like;
 
@@ -217,13 +217,27 @@ struct NewLink {
     position: u64,
 }
 
-/// The names of each article's tags, in the editor's order, from one query. An article with no
-/// tags has no entry.
+/// The names of each article's tags, unpublished ones included, in the editor's order, from one
+/// query. An article with no tags has no entry. This fills the edit form, which saves what it shows,
+/// so public pages use [`published_tag_names`] instead.
 ///
 /// # Errors
 ///
 /// Fails when the query fails.
 pub async fn tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<String>>> {
+    names_by_article(article_ids, &[Status::Draft, Status::Published]).await
+}
+
+/// [`tag_names`] without the unpublished tags, for visitors.
+///
+/// # Errors
+///
+/// Fails when the query fails.
+pub async fn published_tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<String>>> {
+    names_by_article(article_ids, &[Status::Published]).await
+}
+
+async fn names_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::Result<HashMap<u64, Vec<String>>> {
     let mut names: HashMap<u64, Vec<String>> = HashMap::new();
     if article_ids.is_empty() {
         return Ok(names);
@@ -232,7 +246,7 @@ pub async fn tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<
     let rows = db::query!(
         "SELECT article_tag.article_id AS article_id, tags.name AS name FROM article_tag \
          JOIN tags ON tags.id = article_tag.tag_id \
-         WHERE article_tag.article_id IN ({...article_ids}) \
+         WHERE article_tag.article_id IN ({...article_ids}) AND tags.status IN ({...statuses}) \
          ORDER BY article_tag.article_id, article_tag.position"
     )
     .select()
@@ -247,8 +261,8 @@ pub async fn tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<
     Ok(names)
 }
 
-/// Up to twenty tag names that contain `q`, ignoring capitals, the ones on the most articles first.
-/// A blank `q` suggests the most used tags. Drafts count as uses.
+/// Up to twenty published tag names that contain `q`, ignoring capitals, the ones on the most
+/// articles first. A blank `q` suggests the most used tags. Drafts count as uses.
 ///
 /// # Errors
 ///
@@ -256,11 +270,12 @@ pub async fn tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<
 pub async fn suggestions(q: &str) -> laravel::Result<Vec<String>> {
     let pattern = format!("%{}%", escape_like(q.trim()));
     let limit = MAX_SUGGESTIONS;
+    let published = Status::Published;
 
     let rows = db::query!(
         "SELECT tags.name AS name FROM tags \
          LEFT JOIN article_tag ON article_tag.tag_id = tags.id \
-         WHERE tags.name ILIKE {pattern} \
+         WHERE tags.name ILIKE {pattern} AND tags.status = {published} \
          GROUP BY tags.id \
          ORDER BY count(article_tag.tag_id) DESC, lower(tags.name), tags.id \
          LIMIT {limit}"
