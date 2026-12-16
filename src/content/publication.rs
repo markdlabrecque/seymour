@@ -112,6 +112,7 @@ mod tests {
             id: 1,
             title: "Hello".to_owned(),
             slug: "hello".to_owned(),
+            summary: None,
             body: RichText::paragraph("Hi"),
             related_article_id: None,
             image_id: None,

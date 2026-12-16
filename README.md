@@ -14,6 +14,8 @@ npm install
 npm run dev                          # server, queue worker and Vite, at http://localhost:8000
 ```
 
+The site's name in page titles and link previews comes from `APP_NAME`. If your `.env` still has `APP_NAME=Laravel`, change it to `APP_NAME=Seymour`.
+
 Use `laravel <command>` in place of `cargo run -- <command>` if you have the `laravel` CLI installed. Without a `.env`, the app assumes production and `migrate` refuses to run.
 
 `scripts/check` and `cargo test` use the same database. Each test creates its own `laravel_N` database alongside `laravel`.

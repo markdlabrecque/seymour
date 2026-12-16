@@ -226,6 +226,7 @@ mod tests {
             [
                 ("title", "text", true),
                 ("slug", "slug", true),
+                ("summary", "text", false),
                 ("body", "richText", true),
                 ("updated_on", "date", false),
                 ("related_article_id", "reference", false),
@@ -235,7 +236,8 @@ mod tests {
             ]
         );
         assert_eq!(schema[0].initial, json!(""));
-        assert_eq!(schema[0].config, json!({ "maxLength": 255 }));
+        assert_eq!(schema[0].config, json!({ "maxLength": 255, "multiline": false }));
+        assert_eq!(schema[2].config, json!({ "maxLength": 300, "multiline": true }));
         Ok(())
     }
 }

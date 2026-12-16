@@ -38,6 +38,7 @@ pub async fn database() -> laravel::Result<()> {
     let slow_week = create!(Article {
         title: "Notes from a slow week",
         slug: "notes-from-a-slow-week",
+        summary: "A week with nothing much in it, and why that was the point.",
         body: body(&[
             p("Nothing much happened, and that was the point. The kettle went on early, the post came late, and the afternoon belonged to a half-finished crossword."),
             p("A slow week is easier to plan than it sounds."),
@@ -65,6 +66,7 @@ pub async fn database() -> laravel::Result<()> {
     let quiet_mornings = create!(Article {
         title: "A field guide to quiet mornings",
         slug: "a-field-guide-to-quiet-mornings",
+        summary: "How a calm start is set up the night before, from the cleared table to the first light in the valley.",
         body: body(&[
             p("Quiet mornings do not happen by accident. They begin the night before, with a cleared table and a coat by the door."),
             h2("Before the light comes"),
@@ -85,6 +87,7 @@ pub async fn database() -> laravel::Result<()> {
     let loaves = create!(Article {
         title: "Three small loaves",
         slug: "three-small-loaves",
+        summary: "What a Sunday of baking teaches about patience.",
         body: body(&[
             p("Bread teaches patience. A loaf made on a Sunday is better than one bought in a hurry on a Tuesday."),
             p("Keep the recipe short: flour, water, salt, time."),
@@ -99,6 +102,7 @@ pub async fn database() -> laravel::Result<()> {
     let reading_list = create!(Article {
         title: "Winter reading list",
         slug: "winter-reading-list",
+        summary: "Books for the dark months, still being chosen.",
         body: body(&[
             p("A first draft of the winter reading list. The shortlist is still changing, so it is not ready to share."),
             list(&["Something long and slow.", "Something short and sharp."]),

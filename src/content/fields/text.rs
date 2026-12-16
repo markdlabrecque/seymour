@@ -16,6 +16,7 @@ pub struct Text<M, V> {
     column: Column<M, V>,
     label: &'static str,
     max_length: Option<usize>,
+    multiline: bool,
     unique_ignoring_case: bool,
 }
 
@@ -30,6 +31,7 @@ impl<M, V: TextColumn> Text<M, V> {
             column,
             label,
             max_length: None,
+            multiline: false,
             unique_ignoring_case: false,
         }
     }
@@ -44,6 +46,7 @@ impl<M, V: TextColumn> Text<M, V> {
             column,
             label,
             max_length: None,
+            multiline: false,
             unique_ignoring_case: false,
         }
     }
@@ -51,6 +54,13 @@ impl<M, V: TextColumn> Text<M, V> {
     #[must_use]
     pub fn max_length(mut self, max: usize) -> Self {
         self.max_length = Some(max);
+        self
+    }
+
+    /// Edits the value in a box of several lines rather than one.
+    #[must_use]
+    pub fn multiline(mut self) -> Self {
+        self.multiline = true;
         self
     }
 
@@ -69,6 +79,7 @@ impl<M, V: TextColumn> Text<M, V> {
 #[serde(rename_all = "camelCase")]
 pub struct TextConfig {
     pub max_length: Option<usize>,
+    pub multiline: bool,
 }
 
 impl FieldConfig for TextConfig {
@@ -102,6 +113,7 @@ impl<M: ContentType, V: TextColumn> Field<M> for Text<M, V> {
     fn config(&self, _entry: Option<&M>) -> TextConfig {
         TextConfig {
             max_length: self.max_length,
+            multiline: self.multiline,
         }
     }
 
@@ -296,11 +308,17 @@ mod tests {
     fn the_max_length_reaches_the_widget() {
         assert_eq!(
             Field::<Article>::config(&Text::new(Article::title, "Title").max_length(120), None),
-            TextConfig { max_length: Some(120) }
+            TextConfig {
+                max_length: Some(120),
+                multiline: false
+            }
         );
         assert_eq!(
             Field::<Article>::config(&Text::new(Article::title, "Title"), None),
-            TextConfig { max_length: None }
+            TextConfig {
+                max_length: None,
+                multiline: false
+            }
         );
     }
 }

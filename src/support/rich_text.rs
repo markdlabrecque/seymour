@@ -98,6 +98,9 @@ pub struct LinkAttrs {
 pub struct Href(String);
 
 impl RichText {
+    /// How much of a body stands in for a page's description, which search results cut near here.
+    pub const DESCRIPTION_CHARS: usize = 160;
+
     /// A document holding one plain paragraph.
     #[must_use]
     pub fn paragraph(text: impl Into<String>) -> Self {
@@ -117,6 +120,36 @@ impl RichText {
         let Self::Doc { content } = self;
 
         content.iter().all(Block::is_blank)
+    }
+
+    /// The first words of the text on one line, at most `max_chars` characters long. It ends at a
+    /// word, unless the first word alone is longer than that.
+    #[must_use]
+    pub fn excerpt(&self, max_chars: usize) -> String {
+        let Self::Doc { content } = self;
+        let mut text = String::new();
+        for block in content {
+            block.write_text(&mut text);
+        }
+
+        let mut excerpt = String::new();
+        let mut length = 0;
+        for word in text.split_whitespace() {
+            let added = word.chars().count() + usize::from(length > 0);
+            if length + added > max_chars {
+                if length == 0 {
+                    excerpt.extend(word.chars().take(max_chars));
+                }
+                break;
+            }
+            if length > 0 {
+                excerpt.push(' ');
+            }
+            excerpt.push_str(word);
+            length += added;
+        }
+
+        excerpt
     }
 
     /// Renders the document as HTML. Every tag comes from this function and every text or
@@ -140,6 +173,33 @@ impl Block {
             Self::Paragraph { content } | Self::Heading { content, .. } => content.iter().all(Inline::is_blank),
             Self::BulletList { content } | Self::OrderedList { content, .. } => content.iter().all(ListItem::is_blank),
             Self::Blockquote { content } => content.iter().all(Self::is_blank),
+        }
+    }
+
+    /// Adds the block's text, ending each line with a space so words in neighbors stay apart.
+    fn write_text(&self, text: &mut String) {
+        match self {
+            Self::Paragraph { content } | Self::Heading { content, .. } => {
+                for inline in content {
+                    match inline {
+                        Inline::Text { text: run, .. } => text.push_str(run),
+                        Inline::HardBreak { .. } => text.push(' '),
+                    }
+                }
+                text.push(' ');
+            }
+            Self::BulletList { content } | Self::OrderedList { content, .. } => {
+                for ListItem::ListItem { content } in content {
+                    for block in content {
+                        block.write_text(text);
+                    }
+                }
+            }
+            Self::Blockquote { content } => {
+                for block in content {
+                    block.write_text(text);
+                }
+            }
         }
     }
 
@@ -454,6 +514,35 @@ mod tests {
         for body in rejected {
             assert!(decode(body.clone()).is_err(), "{body} should be rejected");
         }
+    }
+
+    // Issue #60: a description is the body's first words, cut at a word.
+    #[test]
+    fn an_excerpt_is_the_first_words_on_one_line() -> serde_json::Result<()> {
+        let text = |words: &str| json!({ "type": "text", "text": words });
+        let body = decode(json!({
+            "type": "doc",
+            "content": [
+                { "type": "heading", "attrs": { "level": 2 }, "content": [text("Intro")] },
+                { "type": "paragraph", "content": [
+                    text("Bre"),
+                    { "type": "text", "text": "ad", "marks": [{ "type": "bold" }] },
+                    { "type": "hardBreak" },
+                    text("takes   time."),
+                ] },
+                { "type": "bulletList", "content": [
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Flour")] }] },
+                    { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Water")] }] },
+                ] },
+                { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Wait.")] }] },
+            ],
+        }))?;
+
+        assert_eq!(body.excerpt(160), "Intro Bread takes time. Flour Water Wait.");
+        assert_eq!(body.excerpt(11), "Intro Bread");
+        assert_eq!(body.excerpt(10), "Intro");
+        assert_eq!(RichText::paragraph("Überlang").excerpt(4), "Über");
+        Ok(())
     }
 
     #[test]

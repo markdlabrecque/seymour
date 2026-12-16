@@ -1,4 +1,5 @@
 use laravel::db::{Builder, Condition};
+use laravel::head::{Head, OgType};
 use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, factory, model};
 use laravel::time::{Timestamp, civil};
 
@@ -14,6 +15,8 @@ pub struct Article {
     pub id: u64,
     pub title: String,
     pub slug: String,
+    /// What lists and link previews say the article is about.
+    pub summary: Option<String>,
     pub body: RichText,
     pub related_article_id: Option<u64>,
     pub image_id: Option<u64>,
@@ -63,6 +66,7 @@ impl ContentType for Article {
                     .hint("Lowercase letters, numbers and hyphens. It locks when the article is first published.")
                     .locked_hint("Locked: this article has been published, so its address may already be shared."),
             )
+            .add(Text::optional(Self::summary, "Summary").max_length(300).multiline())
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
             .add(Date::optional(Self::updated_on, "Updated"))
             .add(Reference::<Self, Self>::new(
@@ -120,6 +124,21 @@ impl Publishable for Article {
 
     fn published_at_column() -> Column<Self, Option<Timestamp>> {
         Self::published_at
+    }
+}
+
+/// The image is left to the handler, because its address takes a query.
+impl From<&Article> for Head {
+    fn from(article: &Article) -> Self {
+        let description = article
+            .summary
+            .clone()
+            .unwrap_or_else(|| article.body.excerpt(RichText::DESCRIPTION_CHARS));
+
+        Head::new()
+            .title(&article.title)
+            .description(description)
+            .og_type(OgType::Article)
     }
 }
 

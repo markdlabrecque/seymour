@@ -18,7 +18,9 @@ async fn the_demo_articles_are_fixed_and_cover_every_public_feature(app: Applica
         .equals("articles.0.slug", "three-small-loaves")
         .equals("articles.1.slug", "a-field-guide-to-quiet-mornings")
         .equals("articles.2.slug", "notes-from-a-slow-week")
-        .equals("articles.2.publishedAt", "2026-09-14T09:00:00Z");
+        .equals("articles.2.publishedAt", "2026-09-14T09:00:00Z")
+        // Issue #60: the demo articles have summaries.
+        .equals("articles.0.summary", "What a Sunday of baking teaches about patience.");
 
     let disk = storage::disk("public")?;
     let original = disk.url("media/demo-mountains.jpg").await?;
