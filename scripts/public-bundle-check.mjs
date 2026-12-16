@@ -14,6 +14,7 @@ const publicPages = [
     'resources/js/pages/Articles/Index.tsx',
     'resources/js/pages/Articles/Show.tsx',
     'resources/js/pages/Error.tsx',
+    'resources/js/pages/Home.tsx',
     'resources/js/pages/Pages/Show.tsx',
 ];
 const editorCode = /tiptap|prosemirror/i;

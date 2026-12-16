@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, articles, feed, pages, robots, sessions, sitemap, welcome};
+use crate::http::handlers::{admin, articles, feed, home, pages, robots, sessions, sitemap};
 use crate::models::{Article, Page, Tag};
 
 /// Top-level addresses the site uses itself, which a page served at `/{slug}` could never have.
@@ -24,7 +24,7 @@ pub const RESERVED: &[&str] = &[
 ];
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.get("/", home::show);
 
     route.get("/articles", articles::index);
     route.get("/articles/{slug}", articles::show);

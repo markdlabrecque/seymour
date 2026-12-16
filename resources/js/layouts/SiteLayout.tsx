@@ -1,7 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-export default function SiteLayout({ children }: { children: ReactNode }) {
+interface Props {
+    children: ReactNode;
+    /** Leaves out the pages' links, for a screen that must not depend on them. */
+    fixedLinksOnly?: boolean;
+}
+
+export default function SiteLayout({ children, fixedLinksOnly = false }: Props) {
     const { siteNav, preview } = usePage().props;
 
     return (
@@ -18,14 +24,14 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
             )}
             <header className="border-b border-zinc-200">
                 <nav className="mx-auto flex max-w-2xl items-center justify-between gap-6 px-4 py-4 sm:px-6">
-                    <Link href="/articles" className="font-semibold tracking-tight">
+                    <Link href="/" className="font-semibold tracking-tight">
                         Seymour
                     </Link>
                     <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm">
                         <Link href="/articles" className="text-zinc-600 hover:text-zinc-900">
                             Articles
                         </Link>
-                        {siteNav?.map((link) => (
+                        {(fixedLinksOnly ? null : siteNav)?.map((link) => (
                             <Link key={link.href} href={link.href} className="text-zinc-600 hover:text-zinc-900">
                                 {link.label}
                             </Link>
