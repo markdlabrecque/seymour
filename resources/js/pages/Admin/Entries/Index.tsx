@@ -41,7 +41,7 @@ export default function Index({ contentType, entries, links, statuses, q, status
                 </Link>
             </div>
             <Search
-                // Clearing keeps this page mounted, so the key resets the fields to the address...
+                // Clearing keeps this page mounted, so the key resets the fields to what the address holds.
                 key={`${adminPath}?${q ?? ''}&${status ?? ''}`}
                 adminPath={adminPath}
                 plural={plural}
