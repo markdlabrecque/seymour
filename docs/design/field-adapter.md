@@ -30,7 +30,7 @@ A second type such as Page would copy every row of that table. The owner has dec
 
 - Editors creating types or fields at runtime.
 - Revisions and edit history. The owner has ruled them out for now (Section 9, decision 6).
-- Translations, media upload, and repeaters (a list of grouped inputs) other than the rows of an image and text that Phase 11 builds. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
+- Translations, media upload, and repeaters (a list of grouped inputs) other than the rows of an image and text that Phases 11 and 12 build. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
 - Per-field rich-text profiles. Every rich-text field uses the one allowed set that `RichText` defines (decision 4).
 - A proc macro that declares a model and its fields together (decision 5).
 - Generic public templates. Public pages stay hand-written per type, because they are design work rather than CRUD.
@@ -246,7 +246,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
 | `Tags` (a linked field, Article only) | none: rows of `tags` and the `article_tag` join table | `normalize` trims, collapses inner spaces and drops blanks and repeats that differ only in case; a rule allows at most 10 tags of 50 characters; `decode` yields the names | `tags`: chips with remove buttons, an input that adds on Enter, comma or leaving the box, and suggestions from `GET /admin/articles/tags?q=` | none: public handlers call `tag_names` for a whole slice with one query |
-| `ImageTexts` (a linked field, Page only) | none: rows of `page_image_texts`, each with an `image_id` foreign key that is set to `null` when the media is deleted, `text` and `position` | `normalize` trims the text; a rule allows at most 30 rows; each row's image must exist and its text has at most 2000 characters; `decode` refuses unknown keys and drops rows with neither | `imageText`: the media picker beside a textarea per row, with add, remove, up and down | none: the public page handler loads the rows and then their images, two queries for any number of rows |
+| `ImageTexts` (a linked field, Page and Article) | none: rows of `page_image_texts` or `article_image_texts`, a table per type that implements `HasImageTexts`, each with an `image_id` foreign key that is set to `null` when the media is deleted, `text` and `position` | `normalize` trims the text; a rule allows at most 30 rows; each row's image must exist and its text has at most 2000 characters; `decode` refuses unknown keys and drops rows with neither | `imageText`: the media picker beside a textarea per row, with add, remove, up and down | none: the public handlers call `public_image_texts`, which loads the rows and then their images, two queries for any number of rows |
 
 `Reference` and `Media` show why storage stays per column. A foreign key with `constrained()` keeps the reference honest, and a JSON blob can't do that.
 
@@ -459,7 +459,7 @@ Nothing in `src/content/{field,fields_list,pipeline}.rs`, `entries.rs`, `EntryFo
 
 **The exception: linked fields.** A field with no column of its own (`Tags`, Phase 10) can't be written with the entry's row, so it needed the core to learn a second kind of field: `field.rs` (`LinkedField`, `LinkedWrite`, `Decoding`), `fields_list.rs` (`add_linked`), `pipeline.rs` (links saved after the row in the row's transaction) and `schema.rs` plus `entries.rs` (the edit form loads linked values before it draws). That is a one-off cost. A second linked field, such as categories, adds a field file and a widget and changes none of those files. Column fields still change none of them.
 
-The rows of an image and text (`ImageTexts`, Phase 11) are a stated exception to that. They needed two hooks on linked fields, both empty by default: `rules_below` (rules at paths below the name) and `uses_media` (the entries that use a media file, which `media_entries.rs` adds to its list). `EntryForm.tsx` also passes each widget every error below its name.
+The rows of an image and text (`ImageTexts`, Phase 11) are a stated exception to that. They needed two hooks on linked fields, both empty by default: `rules_below` (rules at paths below the name) and `uses_media` (the entries that use a media file, which `media_entries.rs` adds to its list). `EntryForm.tsx` also passes each widget every error below its name. Giving Article the same rows (Phase 12) changed none of those files.
 
 ## 6. Publishing
 
@@ -557,7 +557,7 @@ The writing-tests rules mean a new end-to-end test is only worth it for the edit
 | 5 | Field names in both the `#[model]` struct and `fields()` | Accepted, with no proc macro | 4.3, Section 8 (B, C) |
 | 6 | Revisions and edit history | Not on the roadmap for now | Non-goals |
 | 7 | Where does a tag live? | A separate Tags list: a `tags` table with its own admin screen at `/admin/tags` and an `article_tag` join table. Renaming a tag once changes it on every article. Typed words in a `jsonb` list were the smaller alternative and were not chosen. | 4.4, Section 5, Phase 10 |
-| 8 | What do the first repeating rows hold? | An image and plain text, on pages. Each row is in a table of its own, so deleting media clears the image from it. A configurable repeater was not chosen. | 4.4, Section 5, Phase 11 |
+| 8 | What do the first repeating rows hold? | An image and plain text, on pages, and then on articles. Each row is in a table of its own, so deleting media clears the image from it. A configurable repeater was not chosen. | 4.4, Section 5, Phases 11 and 12 |
 
 No questions are open. If decision 6 changes, it should be revisited before Reference and Media land, because revisions would add a table per type or a shared snapshot table.
 
@@ -579,6 +579,7 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
 | 10 | Tags | A `Tag` content type (`name`, unique ignoring case) with admin at `/admin/tags`; the `article_tag` join table with `position` and cascading foreign keys; linked fields in the core (4.4, Section 5); the `Tags` field and widget; `GET /admin/articles/tags?q=` for signed-in editors; `/articles?tag=` for published articles; tags linked on the article page; demo content. Out of scope: deleting or merging tags, tags on pages. | `tests/article_tags.rs`: tags save, change and clear; the limits are refused at the field; a rename reaches every article and its filtered list; a failed link save leaves the article unchanged; tags for three articles load in one query; drafts are never listed; guests can't read suggestions. The generated types and `scripts/check` pass. |
 | 11 | Rows of images and text on pages | The `page_image_texts` table; the `ImageTexts` linked field and widget; the two linked-field hooks and the form change (Section 5); the rows under the page body; demo content. Out of scope: rows on articles, a configurable repeater, formatted text, captions, image side or size, dragging. | `tests/page_image_texts.rs`: rows save, reorder and clear; deleting media keeps each row's text; a delete during a save refuses it; bad cells report in every row; a rows-only save moves `updated_at`; thirty rows take two queries. A browser check by keyboard and at desktop and phone widths. |
+| 12 | Rows of images and text on articles | The `article_image_texts` table; `ImageTexts` made to serve any type that implements `HasImageTexts`; the rows under the article body, before the related article; demo content. The article's own image is unchanged. Out of scope: the same as Phase 11, and changes to rows on pages. | `tests/article_image_texts.rs`: rows save, reorder, clear and show, and a rows-only save moves `updated_at`; deleting media keeps each row's text and names the article once; a delete during a save refuses it; thirty rows take two queries. A browser check by keyboard and at desktop and phone widths. |
 
 ### What Phase 3 built differently
 
@@ -637,6 +638,11 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 
 - **Blank rows are dropped in `decode`, not in `normalize`.** Dropping them before the rules ran would renumber the rows, and an error would show on the wrong one in the editor. So a blank row counts toward the limit of 30.
 - **The media widget was split.** `MediaWidget.tsx` exports `useMediaLibrary` and `ImagePicker`, so that all the rows share one read of the library.
+
+### What Phase 12 built differently
+
+- **One field serves both types.** A type implements `HasImageTexts` and its row model `ImageTextRow`, so the field, the public query and the public component (`ImageTextRows.tsx`) are written once. Each type keeps a table of its own, with a real foreign key to its entry.
+- **The editor's limit message names the type**, from a new `holder` setting of the widget.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 

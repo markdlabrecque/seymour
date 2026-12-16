@@ -29,7 +29,11 @@ export type ImageTextConfig = {
 /**
  * Lists the library with `GET` and takes an upload with `POST`.
  */
-libraryUrl: string, maxRows: number, maxLength: number, };
+libraryUrl: string, 
+/**
+ * What holds the rows, such as `"a page"`.
+ */
+holder: string, maxRows: number, maxLength: number, };
 
 export type TagsConfig = { suggestionsUrl: string, maxTags: number, maxLength: number, };
 

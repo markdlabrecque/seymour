@@ -69,6 +69,7 @@ mod tests {
             updated_on: None,
             created_at: Timestamp::UNIX_EPOCH,
             updated_at: Timestamp::UNIX_EPOCH,
+            image_texts: laravel::model::HasMany::default(),
             __connection: __Connection::default(),
         }
     }

@@ -10,8 +10,9 @@ use laravel::storage;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
+use crate::content::fields::ImageTextRow;
 use crate::jobs::make_variants::MakeVariants;
-use crate::models::{Article, Media, Page, PageImageText, Status, Tag, User};
+use crate::models::{Article, ArticleImageText, Media, Page, PageImageText, Status, Tag, User};
 use crate::support::RichText;
 
 const IMAGE: &[u8] = include_bytes!("demo-image.jpg");
@@ -47,6 +48,18 @@ pub async fn database() -> laravel::Result<()> {
         created_at: at("2026-09-13T18:00:00Z")?,
         updated_at: at("2026-09-14T09:00:00Z")?,
     })
+    .await?;
+
+    image_texts::<ArticleImageText>(
+        slow_week.id,
+        &[
+            (
+                Some(image.id),
+                "Tuesday's view from the kitchen, more or less.\nThe hills stayed where they were all week.",
+            ),
+            (None, "Wednesday was for soup, and nothing else worth a picture."),
+        ],
+    )
     .await?;
 
     let quiet_mornings = create!(Article {
@@ -116,8 +129,8 @@ pub async fn database() -> laravel::Result<()> {
         updated_at: at("2026-08-03T12:00:00Z")?,
     })
     .await?;
-    image_texts(
-        &about,
+    image_texts::<PageImageText>(
+        about.id,
         &[
             (
                 Some(image.id),
@@ -155,16 +168,10 @@ pub async fn database() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Gives `page` its rows of images and text, in this order.
-async fn image_texts(page: &Page, rows: &[(Option<u64>, &str)]) -> laravel::Result<()> {
+/// Gives an entry its rows of images and text, in this order.
+async fn image_texts<R: ImageTextRow>(entry_id: u64, rows: &[(Option<u64>, &str)]) -> laravel::Result<()> {
     for (position, (image_id, text)) in (0_u64..).zip(rows) {
-        create!(PageImageText {
-            page_id: page.id,
-            image_id: *image_id,
-            text: Some((*text).to_owned()),
-            position: position,
-        })
-        .await?;
+        R::insert(entry_id, *image_id, Some((*text).to_owned()), position).await?;
     }
     Ok(())
 }

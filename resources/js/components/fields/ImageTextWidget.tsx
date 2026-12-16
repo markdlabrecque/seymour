@@ -159,7 +159,9 @@ export default function ImageTextWidget({ schema, value, onChange, errors }: Wid
                 Add image and text
             </button>
             {rows.length >= config.maxRows && (
-                <p className="mt-1 text-sm text-zinc-500">{config.maxRows} rows is the most a page takes.</p>
+                <p className="mt-1 text-sm text-zinc-500">
+                    {config.maxRows} rows is the most {config.holder} takes.
+                </p>
             )}
             <output className="sr-only">{notice}</output>
             <FieldError name={name} error={errors[name]} />

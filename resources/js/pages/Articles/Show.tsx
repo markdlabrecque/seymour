@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 
+import ImageTextRows, { type ImageText } from '@/components/ImageTextRows';
 import SiteLayout from '@/layouts/SiteLayout';
 import { formatDate } from '@/lib/date';
 
@@ -14,12 +15,13 @@ interface Props {
     updatedOn: string | null;
     relatedArticle: { title: string; url: string } | null;
     image: { url: string; alt: string; width: number; height: number; srcset: string | null } | null;
+    image_texts: ImageText[];
 }
 
 // How wide `SiteLayout`'s column draws an image, so the browser can pick from the `srcset`.
 const imageSizes = '(min-width: 42rem) 39rem, (min-width: 40rem) calc(100vw - 3rem), calc(100vw - 2rem)';
 
-export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticle, image }: Props) {
+export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticle, image, image_texts: rows }: Props) {
     return (
         <SiteLayout>
             <article>
@@ -63,6 +65,7 @@ export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticl
                 )}
                 {/* The server renders this from the typed RichText tree and escapes every value. */}
                 <div className="prose-body mt-8" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+                <ImageTextRows rows={rows} />
                 {relatedArticle && (
                     <aside aria-labelledby="related-article" className="mt-10 border-t border-zinc-200 pt-6">
                         <h2 id="related-article" className="text-sm font-medium text-zinc-500">

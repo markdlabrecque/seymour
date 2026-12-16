@@ -1,21 +1,50 @@
 use std::future::Future;
 
-use laravel::db::Condition;
-use laravel::model::{Model, Relation as _, create};
+use laravel::db::{Builder, Condition};
+use laravel::model::{Column, Model};
 use laravel::validation::{DatabaseRules, Rule, Rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::media::LIBRARY_URL;
+use super::media::{LIBRARY_URL, PublicImage, public_images};
 use super::text::trim;
-use crate::content::{BoxFuture, FieldConfig, FieldError, LinkedField, LinkedWrite};
-use crate::models::{Media, Page, PageImageText};
+use crate::content::{BoxFuture, ContentType, FieldConfig, FieldError, LinkedField, LinkedWrite};
+use crate::models::Media;
 
-/// The most rows one page may have.
+/// The most rows one entry may have.
 const MAX_ROWS: usize = 30;
 const MAX_TEXT: usize = 2000;
 
-/// A page's rows of an image and plain text, in the order the editor put them in.
+/// A content type that has rows of images and text, in a table of its own.
+pub trait HasImageTexts: ContentType + Model<Key = u64> {
+    type Row: ImageTextRow;
+
+    /// The type as the editor's messages name it, such as `"a page"`.
+    const ONE: &'static str;
+
+    /// The condition for entries with a row that shows the media file `media`.
+    fn with_row_image(media: u64) -> Condition;
+}
+
+/// One row in the table of a [`HasImageTexts`] type.
+pub trait ImageTextRow: Model {
+    /// Every row of every entry.
+    fn rows() -> Builder<Self>;
+
+    fn entry_id_column() -> Column<Self, u64>;
+    fn image_id_column() -> Column<Self, Option<u64>>;
+    fn text_column() -> Column<Self, Option<String>>;
+    fn position_column() -> Column<Self, u64>;
+
+    fn insert(
+        entry_id: u64,
+        image_id: Option<u64>,
+        text: Option<String>,
+        position: u64,
+    ) -> impl Future<Output = laravel::Result<()>> + Send;
+}
+
+/// An entry's rows of an image and plain text, in the order the editor put them in.
 ///
 /// The rows are in their own table, so that the image is a foreign key the database can clear
 /// when the media is deleted.
@@ -37,6 +66,8 @@ impl ImageTexts {
 pub struct ImageTextConfig {
     /// Lists the library with `GET` and takes an upload with `POST`.
     pub library_url: String,
+    /// What holds the rows, such as `"a page"`.
+    pub holder: String,
     pub max_rows: usize,
     pub max_length: usize,
 }
@@ -52,7 +83,7 @@ struct Row {
     text: Option<String>,
 }
 
-impl LinkedField<Page> for ImageTexts {
+impl<M: HasImageTexts> LinkedField<M> for ImageTexts {
     type Config = ImageTextConfig;
 
     fn name(&self) -> &'static str {
@@ -67,9 +98,10 @@ impl LinkedField<Page> for ImageTexts {
         json!([])
     }
 
-    fn config(&self, _entry: Option<&Page>) -> ImageTextConfig {
+    fn config(&self, _entry: Option<&M>) -> ImageTextConfig {
         ImageTextConfig {
             library_url: LIBRARY_URL.to_owned(),
+            holder: M::ONE.to_owned(),
             max_rows: MAX_ROWS,
             max_length: MAX_TEXT,
         }
@@ -85,12 +117,12 @@ impl LinkedField<Page> for ImageTexts {
         }
     }
 
-    fn rules(&self, _entry: Option<&Page>) -> Vec<Rule> {
+    fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {
         vec![Rule::max_items(MAX_ROWS)]
     }
 
     fn rules_below(&self, mut rules: Rules, value: &Value) -> Rules {
-        let name = self.name();
+        let name = LinkedField::<M>::name(self);
         // Bounded, because each image costs a query and a longer list is refused anyway.
         for index in 0..value.as_array().map_or(0, Vec::len).min(MAX_ROWS) {
             let (image, text) = (format!("{name}.{index}.image_id"), format!("{name}.{index}.text"));
@@ -113,7 +145,7 @@ impl LinkedField<Page> for ImageTexts {
 
     /// Rows with neither an image nor text are dropped here rather than in `normalize`, so that
     /// an error's path still counts the rows the editor sent.
-    fn decode(&self, value: Value) -> Result<Box<dyn LinkedWrite<Page>>, FieldError> {
+    fn decode(&self, value: Value) -> Result<Box<dyn LinkedWrite<M>>, FieldError> {
         let Value::Array(sent) = value else {
             return Err(FieldError::invalid(self.label));
         };
@@ -129,22 +161,23 @@ impl LinkedField<Page> for ImageTexts {
         Ok(Box::new(Rows(rows)))
     }
 
-    fn load(&self, pages: &[&Page]) -> impl Future<Output = laravel::Result<Vec<Value>>> + Send {
-        let ids: Vec<u64> = pages.iter().map(|page| page.id).collect();
+    fn load(&self, entries: &[&M]) -> impl Future<Output = laravel::Result<Vec<Value>>> + Send {
+        let ids: Vec<u64> = entries.iter().map(|entry| *M::META.key.get(entry)).collect();
 
         async move {
-            let rows = PageImageText::query()
-                .filter(PageImageText::page_id.is_in(ids.clone()))
-                .order_by(PageImageText::position.asc())
-                .get()
-                .await?;
+            let rows = rows_of::<M>(ids.clone()).await?;
+            let (entry_id, image_id, text) = (
+                M::Row::entry_id_column(),
+                M::Row::image_id_column(),
+                M::Row::text_column(),
+            );
 
             Ok(ids
                 .iter()
                 .map(|id| {
                     rows.iter()
-                        .filter(|row| row.page_id == *id)
-                        .map(|row| json!({ "image_id": row.image_id, "text": row.text }))
+                        .filter(|row| entry_id.get(row) == id)
+                        .map(|row| json!({ "image_id": image_id.get(row), "text": text.get(row) }))
                         .collect()
                 })
                 .collect())
@@ -152,29 +185,61 @@ impl LinkedField<Page> for ImageTexts {
     }
 
     fn uses_media(&self, media: u64) -> Option<Condition> {
-        Some(Page::image_texts.exists_where(PageImageText::image_id.eq(Some(media))))
+        Some(M::with_row_image(media))
     }
+}
+
+/// The rows of the entries with these keys, in the editors' order.
+async fn rows_of<M: HasImageTexts>(ids: Vec<u64>) -> laravel::Result<Vec<M::Row>> {
+    let rows = M::Row::rows()
+        .filter(M::Row::entry_id_column().is_in(ids))
+        .order_by(M::Row::position_column().asc())
+        .get()
+        .await?;
+
+    Ok(rows.into_iter().collect())
+}
+
+/// A row of an image and text as a public page shows it.
+#[derive(Serialize)]
+pub struct PublicImageText {
+    image: Option<PublicImage>,
+    text: Option<String>,
+}
+
+/// The entry's rows as visitors see them, from one query for the rows and one for their images.
+///
+/// # Errors
+///
+/// Fails when a query or an image's URL fails.
+pub async fn public_image_texts<M: HasImageTexts>(entry: &M) -> laravel::Result<Vec<PublicImageText>> {
+    let rows = rows_of::<M>(vec![*M::META.key.get(entry)]).await?;
+    let images = public_images(&rows, M::Row::image_id_column()).await?;
+    let text = M::Row::text_column();
+
+    Ok(rows
+        .iter()
+        .zip(images)
+        .map(|(row, image)| PublicImageText {
+            image,
+            text: text.get(row).clone(),
+        })
+        // Deleting media can leave a row with nothing in it until the next save.
+        .filter(|row| row.image.is_some() || row.text.is_some())
+        .collect())
 }
 
 struct Rows(Vec<Row>);
 
-impl LinkedWrite<Page> for Rows {
-    fn save<'a>(&'a self, page: &'a Page) -> BoxFuture<'a, laravel::Result<()>> {
+impl<M: HasImageTexts> LinkedWrite<M> for Rows {
+    fn save<'a>(&'a self, entry: &'a M) -> BoxFuture<'a, laravel::Result<()>> {
         Box::pin(async move {
-            // Two editors saving one page take turns, so their rows never mix.
-            Page::query().lock_for_update().find_or_fail(page.id).await?;
-            PageImageText::query()
-                .filter(PageImageText::page_id.eq(page.id))
-                .delete()
-                .await?;
+            let id = *M::META.key.get(entry);
+            // Two editors saving one entry take turns, so their rows never mix.
+            <M as ContentType>::query().lock_for_update().find_or_fail(id).await?;
+            M::Row::rows().filter(M::Row::entry_id_column().eq(id)).delete().await?;
             for (position, row) in (0_u64..).zip(&self.0) {
-                create!(PageImageText {
-                    page_id: page.id,
-                    image_id: row.image_id,
-                    text: row.text.clone(),
-                    position: position,
-                })
-                .await?;
+                M::Row::insert(id, row.image_id, row.text.clone(), position).await?;
             }
             Ok(())
         })
@@ -184,6 +249,7 @@ impl LinkedWrite<Page> for Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::Page;
 
     // Issue #54: a row's text is trimmed, keeping its line breaks, and blank text is no text.
     #[test]
@@ -194,7 +260,7 @@ mod tests {
             "not a row",
         ]);
 
-        ImageTexts::new("Images and text").normalize(&mut value);
+        LinkedField::<Page>::normalize(&ImageTexts::new("Images and text"), &mut value);
 
         assert_eq!(
             value,
