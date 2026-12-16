@@ -25,18 +25,23 @@ export default defineConfig({
         // schema.ts is generated from Rust (src/content/schema.rs), which checks it stays current.
         ignorePatterns: ['**/*.md', '**/*.toml', 'resources/views/**', 'resources/js/components/fields/schema.ts'],
     },
-    plugins: lazyPlugins(() => [
-        laravel({
-            input: 'resources/js/app.tsx',
-            refresh: ['resources/views/**'],
-            // The Rust server uses HTTP by default.
-            detectTls: false,
-        }),
-        inertia(),
-        react(),
-        tailwindcss(),
-        wgslVitePlugin(),
-    ]),
+    // Tests call plain functions, and the Laravel plugin refuses to start a dev server in CI.
+    plugins: lazyPlugins(() =>
+        process.env['VITEST']
+            ? []
+            : [
+                  laravel({
+                      input: 'resources/js/app.tsx',
+                      refresh: ['resources/views/**'],
+                      // The Rust server uses HTTP by default.
+                      detectTls: false,
+                  }),
+                  inertia(),
+                  react(),
+                  tailwindcss(),
+                  wgslVitePlugin(),
+              ],
+    ),
     server: {
         host: 'localhost',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.

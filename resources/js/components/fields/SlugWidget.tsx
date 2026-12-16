@@ -1,9 +1,23 @@
+import { useEffect, useState } from 'react';
+
+import { slugify } from '@/lib/slug';
+
 import FieldError, { errorId } from './FieldError';
 import { inputClass, type WidgetProps } from './types';
 
-export default function SlugWidget({ schema, value, onChange, error }: WidgetProps<'slug'>) {
+export default function SlugWidget({ schema, value, onChange, error, source }: WidgetProps<'slug'>) {
     const { name, label, config } = schema;
     const hintId = `${name}-hint`;
+    // Whether the slug is the editor's own words, which nothing may replace.
+    const [typed, setTyped] = useState(false);
+    // Just cleared, with the cursor still in it: filling now would put back what the editor is replacing.
+    const [cleared, setCleared] = useState(false);
+    const filled =
+        source === undefined || typed || cleared || config.locked ? undefined : slugify(source, config.maxLength);
+
+    useEffect(() => {
+        if (filled !== undefined && filled !== value) onChange(filled);
+    }, [filled, value, onChange]);
 
     return (
         <div>
@@ -20,7 +34,12 @@ export default function SlugWidget({ schema, value, onChange, error }: WidgetPro
                     value={typeof value === 'string' ? value : ''}
                     maxLength={config.maxLength}
                     disabled={config.locked}
-                    onChange={(event) => onChange(event.target.value)}
+                    onChange={(event) => {
+                        setTyped(event.target.value !== '');
+                        setCleared(event.target.value === '');
+                        onChange(event.target.value);
+                    }}
+                    onBlur={() => setCleared(false)}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={[error ? errorId(name) : '', hintId].join(' ').trim()}
                     className={`${inputClass} rounded-l-none`}

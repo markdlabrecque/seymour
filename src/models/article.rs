@@ -53,6 +53,7 @@ impl ContentType for Article {
             .add(Text::new(Self::title, "Title").max_length(255))
             .add(
                 Slug::new(Self::slug, "Slug")
+                    .from(Self::title)
                     .unique()
                     .example("my-first-article")
                     .locked_when(Self::was_published)

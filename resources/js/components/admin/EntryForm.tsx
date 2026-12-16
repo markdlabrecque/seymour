@@ -74,6 +74,9 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             )}
             {fields.map((schema) => {
                 const below = errorsFor(schema.name);
+                // Only a new entry's slug follows its source: a stored address may already be shared.
+                const from = action.method === 'post' && schema.kind === 'slug' ? schema.config.source : null;
+                const source = from ? form.data[from] : undefined;
 
                 return (
                     <FieldWidget
@@ -87,6 +90,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                         }}
                         error={Object.values(below)[0]}
                         errors={below}
+                        source={typeof source === 'string' ? source : undefined}
                     />
                 );
             })}

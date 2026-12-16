@@ -22,6 +22,7 @@ pub struct Slug<M, V> {
     column: Column<M, V>,
     label: &'static str,
     example: Option<&'static str>,
+    source: Option<&'static str>,
     unique: bool,
     reserved: &'static [&'static str],
     locked_when: Option<fn(&M) -> bool>,
@@ -38,6 +39,7 @@ impl<M, V: SlugColumn> Slug<M, V> {
             column,
             label,
             example: None,
+            source: None,
             unique: false,
             reserved: &[],
             locked_when: None,
@@ -52,6 +54,13 @@ impl<M, V: SlugColumn> Slug<M, V> {
     #[must_use]
     pub fn example(mut self, example: &'static str) -> Self {
         self.example = Some(example);
+        self
+    }
+
+    /// The column whose text a new entry's form turns into the slug until the editor types one.
+    #[must_use]
+    pub fn from<T>(mut self, source: Column<M, T>) -> Self {
+        self.source = Some(source.name());
         self
     }
 
@@ -128,6 +137,8 @@ pub struct SlugConfig {
     pub locked: bool,
     pub hint: &'static str,
     pub locked_hint: &'static str,
+    /// The name of the field a new entry's slug is filled from.
+    pub source: Option<&'static str>,
 }
 
 impl FieldConfig for SlugConfig {
@@ -165,6 +176,7 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
             locked: self.is_locked(entry),
             hint: self.hint,
             locked_hint: self.locked_hint,
+            source: self.source,
         }
     }
 
@@ -272,7 +284,7 @@ mod tests {
 
     use super::*;
     use crate::content::Status;
-    use crate::models::Article;
+    use crate::models::{Article, Page};
     use crate::support::RichText;
 
     // `#[model]` has no in-memory constructor, so the literal fills its hidden connection too...
@@ -389,8 +401,23 @@ mod tests {
                 locked: false,
                 hint: "Pick one.",
                 locked_hint: "Fixed.",
+                source: None,
             }
         );
+    }
+
+    // Ticket 6 of SEYM-49's plan (issue #67): a new article or page fills its slug from its title.
+    #[test]
+    fn articles_and_pages_fill_their_slug_from_the_title() -> laravel::Result<()> {
+        for schema in [Article::fields().schema(None)?, Page::fields().schema(None)?] {
+            let slug = schema
+                .iter()
+                .find(|field| field.name == "slug")
+                .map(|field| &field.config);
+
+            assert_eq!(slug.map(|config| &config["source"]), Some(&json!("title")));
+        }
+        Ok(())
     }
 
     #[test]
