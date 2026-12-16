@@ -241,7 +241,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | `Text` | `String` / `Option<String>` | `required`, `max_length(n)`; normalize trims | `text`: `<input>`, or `<textarea>` with `.multiline()` | the string |
 | `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true; `.from(column)` names the field a new entry's slug is filled from | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true; on the New form, filled from the `config.source` field until the editor types a slug | the string |
 | `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
-| `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
+| `Boolean` (with Page) | `bool` | none, or `accepted`; with `only_one()`, a yes is refused while another entry has one, naming it | `boolean`: checkbox | the bool |
 | `Date` | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
@@ -411,7 +411,7 @@ What comes with the fallback:
 - It handles only GET and HEAD. The framework answers any other method on an unknown path with a 404 before the fallback or its middleware runs, so the handler needs no method check.
 - It has no URL that `route!` can build. A page's address comes from `Page::public_url()` (`format!("/{slug}")`), which the admin "View public page" link and any later navigation use.
 - A path containing a dot or more than one segment 404s without a query. A slug-shaped path that matches no published page costs one indexed query, then 404s through the Inertia `Error` page as it does today.
-- `/` stays `welcome::show`. Making the home page a Page is out of scope.
+- `/` is `home::show`, a route: it shows the published page ticked "Use as front page", if there is one, then the five newest published articles. That page is left out of the header's links, keeps its `/{slug}` address and names `/` as its canonical link there. `Boolean::only_one` and a partial unique index on `pages.is_front_page` keep it to one page.
 - `/api/...` is still handled by the API group's own fallback, because the longest matching prefix wins.
 - The model's name clashes with `laravel::inertia::Page`, which the handlers already import as `Page`. Keep the model as `Page`, and write the Inertia type as `inertia::Page` in any handler that uses both.
 

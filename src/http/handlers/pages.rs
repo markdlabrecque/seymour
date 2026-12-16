@@ -1,7 +1,8 @@
-use laravel::head;
+use laravel::head::{self, Head};
 use laravel::inertia::{self, Page as InertiaPage};
 use laravel::prelude::*;
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::content::fields::{is_slug, public_image_texts};
 use crate::content::{ContentType, Publishable};
@@ -21,19 +22,29 @@ pub async fn show(request: Request) -> laravel::Result<InertiaPage> {
         }
     };
 
+    // `/` shows the same content, so search engines are sent there.
+    if page.is_front_page {
+        head::merge(Head::new().canonical_url("/"));
+    }
+
     render(&page).await
 }
 
 /// The page as visitors see it. It doesn't check the status; the caller decides who may see it.
 pub async fn render(page: &Page) -> laravel::Result<InertiaPage> {
     head::merge(page);
+
+    Ok(inertia::render("Pages/Show", public_props(page).await?))
+}
+
+/// The props that draw a page's content.
+pub async fn public_props(page: &Page) -> laravel::Result<Map<String, Value>> {
     let mut values = Page::fields().public_values(page)?;
     values.insert(
         "image_texts".to_owned(),
         serde_json::to_value(public_image_texts(page).await?)?,
     );
-
-    Ok(inertia::render("Pages/Show", values))
+    Ok(values)
 }
 
 async fn published_page(path: &str) -> laravel::Result<Page> {
@@ -52,10 +63,12 @@ pub struct SiteNavLink {
     href: String,
 }
 
-/// The published pages marked "Show in navigation", by title.
+/// The published pages marked "Show in navigation", by title. The front page is left out: the
+/// site's name already links to it.
 pub async fn site_nav() -> laravel::Result<Vec<SiteNavLink>> {
     let pages = Page::published()
         .filter(Page::show_in_nav.eq(true))
+        .filter(Page::is_front_page.eq(false))
         .order_by(Page::title.asc())
         .order_by(Page::id.asc())
         .get()

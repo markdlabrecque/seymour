@@ -17,6 +17,9 @@ pub struct Page {
     pub body: RichText,
     #[default]
     pub show_in_nav: bool,
+    /// Whether `/` shows this page. A partial unique index allows one.
+    #[default]
+    pub is_front_page: bool,
     #[default]
     pub status: Status,
     /// When the page first went live, or will. Unpublishing a live page keeps it, so the slug
@@ -62,6 +65,7 @@ impl ContentType for Page {
             )
             .add(RichTextField::new(Self::body, "Body").not_blank("Write something in the body."))
             .add(Boolean::new(Self::show_in_nav, "Show in navigation"))
+            .add(Boolean::new(Self::is_front_page, "Use as front page").only_one())
             .add_linked(ImageTexts::new("Images and text"))
     }
 

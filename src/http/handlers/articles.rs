@@ -1,4 +1,4 @@
-use laravel::db::{self, col};
+use laravel::db::{self, Builder, col};
 use laravel::head::{self, Head, OgImage};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -12,19 +12,49 @@ use crate::support::escape_like;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Summary {
+pub struct Summary {
     title: String,
     slug: String,
     published_at: Option<Timestamp>,
 }
 
-/// An article as the list shows it.
+/// An article as a list shows it.
 #[derive(Serialize)]
-struct Row {
+pub struct Row {
     #[serde(flatten)]
     article: Summary,
     summary: Option<String>,
     image: Option<PublicImage>,
+}
+
+impl From<Article> for Summary {
+    fn from(article: Article) -> Self {
+        Self {
+            title: article.title,
+            slug: article.slug,
+            published_at: article.published_at,
+        }
+    }
+}
+
+/// The articles `found` matches, newest first, as a list shows them.
+pub async fn newest(found: Builder<Article>) -> laravel::Result<Vec<Row>> {
+    let found = found
+        .order_by(Article::published_at.desc())
+        .order_by(Article::id.desc())
+        .get()
+        .await?;
+
+    let images = public_images(&found, Article::image_id).await?;
+    Ok(found
+        .into_iter()
+        .zip(images)
+        .map(|(mut article, image)| Row {
+            summary: article.summary.take(),
+            article: Summary::from(article),
+            image,
+        })
+        .collect())
 }
 
 /// `tag` lists the published articles with that published tag, ignoring capitals.
@@ -44,26 +74,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             .filter(col("tags.status").eq(Status::Published));
         found = found.filter(col("articles.id").is_in(tagged));
     }
-    let found = found
-        .order_by(Article::published_at.desc())
-        .order_by(Article::id.desc())
-        .get()
-        .await?;
-
-    let images = public_images(&found, Article::image_id).await?;
-    let articles: Vec<Row> = found
-        .into_iter()
-        .zip(images)
-        .map(|(article, image)| Row {
-            article: Summary {
-                title: article.title,
-                slug: article.slug,
-                published_at: article.published_at,
-            },
-            summary: article.summary,
-            image,
-        })
-        .collect();
+    let articles = newest(found).await?;
 
     let title = match &query.tag {
         Some(tag) => format!("Articles tagged “{tag}”"),
@@ -118,11 +129,7 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
             relatedArticle => related,
             image,
             image_texts,
-            article => Summary {
-                title: article.title,
-                slug: article.slug,
-                published_at: article.published_at,
-            },
+            article => Summary::from(article),
         },
     ))
 }

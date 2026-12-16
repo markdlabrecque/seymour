@@ -124,6 +124,19 @@ async fn the_sitemap_lists_the_front_page_the_article_list_and_published_entries
     Ok(())
 }
 
+/// Issue #59: the chosen page is shown at `/`, so its own address is not listed beside it.
+#[laravel::test]
+async fn the_sitemap_lists_the_front_page_once(app: Application) -> laravel::Result<()> {
+    create!(Page::factory().published() { slug: "welcome", is_front_page: true }).await?;
+
+    let sitemap = app.get("/sitemap.xml").await.text();
+
+    let url = app_url();
+    assert!(sitemap.contains(&format!("<loc>{url}/</loc>")), "{sitemap}");
+    assert!(!sitemap.contains("/welcome"), "{sitemap}");
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_scheduled_entry_joins_the_feed_and_sitemap_when_it_goes_live(app: Application) -> laravel::Result<()> {
     create!(Article::factory().published() { slug: "later", published_at: time(10)?, updated_at: time(1)? }).await?;
