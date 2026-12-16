@@ -65,6 +65,11 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
         None
     }
 
+    /// Where editors see the saved entry as visitors would, published or not.
+    fn preview_url(&self) -> Option<String> {
+        None
+    }
+
     /// The entry's publication state, for types that publish.
     fn publication(&self) -> Option<Publication> {
         None

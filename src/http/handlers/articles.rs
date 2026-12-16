@@ -54,6 +54,12 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         .filter(Article::slug.eq(slug))
         .first_or_fail()
         .await?;
+
+    render(article).await
+}
+
+/// The article as visitors see it. It doesn't check the status; the caller decides who may see it.
+pub async fn render(article: Article) -> laravel::Result<Page> {
     let related = published_targets::<_, Article>(std::slice::from_ref(&article), Article::related_article_id)
         .await?
         .pop()

@@ -85,6 +85,10 @@ impl ContentType for Page {
         Some(format!("/{}", self.slug))
     }
 
+    fn preview_url(&self) -> Option<String> {
+        Some(format!("/admin/pages/{}/preview", self.id))
+    }
+
     fn publication(&self) -> Option<Publication> {
         Some(Publication {
             status: *Self::status_column().get(self),

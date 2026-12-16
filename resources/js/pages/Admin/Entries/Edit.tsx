@@ -26,6 +26,7 @@ export default function Edit({ contentType, schemaVersion, fields, entry }: Prop
                     <PublicationControls
                         url={`${url}/publication`}
                         publicUrl={entry.publicUrl}
+                        previewUrl={entry.previewUrl}
                         status={entry.publication.status}
                         unsaved={form.isDirty}
                         saving={form.processing}

@@ -21,11 +21,16 @@ pub async fn show(request: Request) -> laravel::Result<InertiaPage> {
         }
     };
 
-    head::merge(&page);
-    let mut values = Page::fields().public_values(&page)?;
+    render(&page).await
+}
+
+/// The page as visitors see it. It doesn't check the status; the caller decides who may see it.
+pub async fn render(page: &Page) -> laravel::Result<InertiaPage> {
+    head::merge(page);
+    let mut values = Page::fields().public_values(page)?;
     values.insert(
         "image_texts".to_owned(),
-        serde_json::to_value(public_image_texts(&page).await?)?,
+        serde_json::to_value(public_image_texts(page).await?)?,
     );
 
     Ok(inertia::render("Pages/Show", values))

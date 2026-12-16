@@ -7,6 +7,7 @@ interface Props {
     /** Where publish and unpublish requests go, such as `/admin/articles/7/publication`. */
     url: string;
     publicUrl: string | null;
+    previewUrl: string | null;
     status: PublicationStatus;
     unsaved: boolean;
     saving: boolean;
@@ -18,7 +19,7 @@ const button =
 // preserveState keeps the form mounted, so unsaved edits survive the visit...
 const visit = { preserveScroll: true, preserveState: true };
 
-export default function PublicationControls({ url, publicUrl, status, unsaved, saving }: Props) {
+export default function PublicationControls({ url, publicUrl, previewUrl, status, unsaved, saving }: Props) {
     const reasonId = useId();
 
     if (status === 'published') {
@@ -44,26 +45,42 @@ export default function PublicationControls({ url, publicUrl, status, unsaved, s
     // Publishing puts the saved copy live, so it waits until the form matches it. aria-disabled
     // rather than disabled keeps the button focusable, so its reason can still be read...
     const blocked = unsaved || saving;
+    const unsavedReason = previewUrl
+        ? 'Preview shows the saved copy. Save your changes before publishing.'
+        : 'Save your changes before publishing.';
 
     return (
         <div className="flex flex-col items-start gap-1 sm:items-end">
-            <button
-                type="button"
-                aria-disabled={blocked}
-                aria-describedby={unsaved ? reasonId : undefined}
-                onClick={() => {
-                    if (!blocked) router.post(url, {}, visit);
-                }}
-                className={`${button} ${
-                    blocked
-                        ? 'cursor-not-allowed bg-zinc-200 text-zinc-600'
-                        : 'bg-green-700 text-white hover:bg-green-800'
-                }`}
-            >
-                Publish
-            </button>
+            <div className="flex items-center gap-3">
+                {/* A plain link: a new tab keeps the form, and its unsaved changes, in this one. */}
+                {previewUrl && (
+                    <a
+                        href={previewUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm text-zinc-700 underline underline-offset-4"
+                    >
+                        Preview<span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                )}
+                <button
+                    type="button"
+                    aria-disabled={blocked}
+                    aria-describedby={unsaved ? reasonId : undefined}
+                    onClick={() => {
+                        if (!blocked) router.post(url, {}, visit);
+                    }}
+                    className={`${button} ${
+                        blocked
+                            ? 'cursor-not-allowed bg-zinc-200 text-zinc-600'
+                            : 'bg-green-700 text-white hover:bg-green-800'
+                    }`}
+                >
+                    Publish
+                </button>
+            </div>
             <output id={reasonId} className="text-sm text-amber-800">
-                {unsaved ? 'Save your changes before publishing.' : ''}
+                {unsaved ? unsavedReason : ''}
             </output>
         </div>
     );
