@@ -406,16 +406,26 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .assert_inertia()
         .has_count("entries", 0);
 
-    // Tags don't publish, so the filter does nothing there.
+    // Tags are published or draft, and are never scheduled.
     create!(Tag { name: "live music" }).await?;
-    create!(Tag { name: "bread" }).await?;
+    create!(Tag {
+        name: "live art",
+        status: Status::Draft
+    })
+    .await?;
     app.get("/admin/tags?q=LIVE&status=draft")
         .acting_as(&user)
         .await
         .assert_inertia()
         .has_count("entries", 1)
-        .equals("entries.0.title", "live music")
-        .equals("statuses", json!([]))
+        .equals("entries.0.title", "live art")
+        .equals("statuses", json!(["draft", "published"]));
+
+    app.get("/admin/tags?status=scheduled")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 2)
         .equals("statusFilter", json!(null));
     Ok(())
 }
