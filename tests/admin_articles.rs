@@ -368,13 +368,19 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
     }
     create!(Article::factory() { title: "Live draft" }).await?;
     create!(Article::factory() { title: "Other draft" }).await?;
+    // Stored as published, with a time that hasn't come: the list calls it scheduled.
+    create!(Article::factory().published() {
+        title: "Live next week",
+        published_at: laravel::now().timestamp() + (7 * 24_i64).hours(),
+    })
+    .await?;
 
     app.get("/admin/articles?q=live&status=published")
         .acting_as(&user)
         .await
         .assert_inertia()
         .has_count("entries", 50)
-        .equals("publishes", true)
+        .equals("statuses", json!(["draft", "scheduled", "published"]))
         .equals("statusFilter", "published")
         // The layout shows `status` as a flash message.
         .equals("status", json!(null))
@@ -387,6 +393,13 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .has_count("entries", 1)
         .equals("entries.0.title", "Live draft");
 
+    app.get("/admin/articles?status=scheduled")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 1)
+        .equals("entries.0.title", "Live next week");
+
     // Tags don't publish, so the filter does nothing there.
     create!(Tag { name: "live music" }).await?;
     create!(Tag { name: "bread" }).await?;
@@ -396,7 +409,7 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .assert_inertia()
         .has_count("entries", 1)
         .equals("entries.0.title", "live music")
-        .equals("publishes", false)
+        .equals("statuses", json!([]))
         .equals("statusFilter", json!(null));
     Ok(())
 }

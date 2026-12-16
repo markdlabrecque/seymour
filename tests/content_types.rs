@@ -1,5 +1,5 @@
 use app::content::fields::{Slug, Text};
-use app::content::{ContentType, Fields, Status};
+use app::content::{ContentType, Fields, State};
 use app::models::{Article, Page, Tag};
 use app::support::RichText;
 use laravel::db::{self, Builder};
@@ -28,7 +28,7 @@ async fn every_content_type_matches_its_table(_app: Application) -> laravel::Res
 async fn content_types_that_publish_can_be_filtered(_app: Application) -> laravel::Result<()> {
     fn check<M: ContentType>(entry: &M) {
         assert_eq!(
-            M::status_is(Status::Draft).is_some(),
+            M::status_is(State::Draft).is_some(),
             entry.publication().is_some(),
             "{}: `status_is` and `publication` disagree on whether it publishes",
             M::LABEL

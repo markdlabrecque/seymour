@@ -6,7 +6,7 @@ use laravel::time::{Timestamp, civil};
 use crate::content::fields::{
     Date, HasImageTexts, ImageTexts, MediaField, Reference, Referenceable, RichTextField, Slug, Tags, Text,
 };
-use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::content::{ContentType, Fields, Publication, Publishable, State, Status};
 use crate::models::ArticleImageText;
 use crate::support::RichText;
 
@@ -92,8 +92,8 @@ impl ContentType for Article {
         Self::title
     }
 
-    fn status_is(status: Status) -> Option<Condition> {
-        Some(Self::status.eq(status))
+    fn status_is(state: State) -> Option<Condition> {
+        Self::in_state(state)
     }
 
     fn title(&self) -> &str {

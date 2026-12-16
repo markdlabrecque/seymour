@@ -19,13 +19,13 @@ interface Props {
     contentType: ContentType;
     entries: Row[];
     links: PageLink[];
-    /** Whether entries of this type are drafts or published, and so can be filtered by it. */
-    publishes: boolean;
+    /** The statuses this type's entries can have, none for a type that doesn't publish. */
+    statuses: PublicationStatus[];
     q: string | null;
     statusFilter: PublicationStatus | null;
 }
 
-export default function Index({ contentType, entries, links, publishes, q, statusFilter: status }: Props) {
+export default function Index({ contentType, entries, links, statuses, q, statusFilter: status }: Props) {
     const { label, plural, adminPath } = contentType;
     const filtered = q !== null || status !== null;
 
@@ -45,7 +45,7 @@ export default function Index({ contentType, entries, links, publishes, q, statu
                 key={`${adminPath}?${q ?? ''}&${status ?? ''}`}
                 adminPath={adminPath}
                 plural={plural}
-                publishes={publishes}
+                statuses={statuses}
                 q={q}
                 status={status}
                 offersClear={filtered && (entries.length > 0 || links.length > 0)}
@@ -91,6 +91,12 @@ export default function Index({ contentType, entries, links, publishes, q, statu
     );
 }
 
+const statusLabels: Record<PublicationStatus, string> = {
+    draft: 'Draft',
+    scheduled: 'Scheduled',
+    published: 'Published',
+};
+
 function noMatch(plural: string, q: string | null, status: PublicationStatus | null) {
     const kind = status === null ? plural : `${status} ${plural}`;
 
@@ -103,7 +109,7 @@ const control =
 interface SearchProps {
     adminPath: string;
     plural: string;
-    publishes: boolean;
+    statuses: PublicationStatus[];
     q: string | null;
     status: PublicationStatus | null;
     /** Whether the form carries the link back to the whole list, which an empty result has itself. */
@@ -111,7 +117,7 @@ interface SearchProps {
 }
 
 /** Searches by visiting the list's address with the search and filter in it, from page one. */
-function Search({ adminPath, plural, publishes, q, status, offersClear }: SearchProps) {
+function Search({ adminPath, plural, statuses, q, status, offersClear }: SearchProps) {
     const id = useId();
     const [text, setText] = useState(q ?? '');
     const [only, setOnly] = useState<string>(status ?? '');
@@ -138,7 +144,7 @@ function Search({ adminPath, plural, publishes, q, status, offersClear }: Search
                         className={control}
                     />
                 </div>
-                {publishes && (
+                {statuses.length > 0 && (
                     <div className="flex flex-col gap-1">
                         <label htmlFor={`${id}status`} className="text-sm font-medium">
                             Status
@@ -150,8 +156,11 @@ function Search({ adminPath, plural, publishes, q, status, offersClear }: Search
                             className={control}
                         >
                             <option value="">All</option>
-                            <option value="draft">Draft</option>
-                            <option value="published">Published</option>
+                            {statuses.map((value) => (
+                                <option key={value} value={value}>
+                                    {statusLabels[value]}
+                                </option>
+                            ))}
                         </select>
                     </div>
                 )}
