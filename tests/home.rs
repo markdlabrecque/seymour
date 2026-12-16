@@ -99,6 +99,34 @@ async fn the_front_page_shows_the_chosen_page_only_while_it_is_published(app: Ap
 }
 
 #[laravel::test]
+async fn a_scheduled_page_or_article_reaches_the_front_page_only_at_its_time(app: Application) -> laravel::Result<()> {
+    let tomorrow = laravel::now().timestamp() + 24.hours();
+    create!(Page::factory() {
+        title: "Welcome",
+        slug: "welcome",
+        status: Status::Published,
+        published_at: tomorrow,
+        is_front_page: true,
+    })
+    .await?;
+    create!(Article::factory() { slug: "news", status: Status::Published, published_at: tomorrow }).await?;
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("page", Value::Null)
+        .equals("articles", json!([]));
+
+    app.travel(2.days());
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("page.title", "Welcome")
+        .equals("articles.0.slug", "news");
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_chosen_page_leaves_the_menu_and_its_address_points_to_the_front(app: Application) -> laravel::Result<()> {
     create!(Page::factory().published() { title: "Welcome", slug: "welcome", show_in_nav: true, is_front_page: true })
         .await?;
