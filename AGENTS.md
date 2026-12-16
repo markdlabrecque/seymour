@@ -20,7 +20,7 @@ Seymour is a CMS built on Laravel for Rust, with an Inertia + React + TypeScript
 
 - Run every check before you commit: `scripts/check` (Rust format, clippy, rustdoc; `npm ci`, `vp check`, `tsc`, frontend tests and build, `npm audit`; tests, cargo-deny, cargo-shear). CI runs the same script as the `Check` job.
 - Start the dev database: `docker compose up -d --wait` (Seymour's own `seymour-postgres` container from `compose.yaml`, on `127.0.0.1:5433`; `.env.example`'s `DATABASE_URL` points at it). Don't use or change any other PostgreSQL on 5432; it belongs to another project. First-time setup (`.env`, `key:generate`, `migrate`, `user:create`) is in README.md.
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`). Tests need PostgreSQL at `DATABASE_URL`.
+- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`). Tests need PostgreSQL at `DATABASE_URL`. Each checkout gets its own test databases there (`src/testing.rs`), so worktrees can test at the same time with the same `DATABASE_URL`.
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets -- -D warnings`
 - Format Rust: `cargo fmt`
