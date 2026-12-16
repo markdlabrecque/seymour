@@ -10,7 +10,7 @@ use app::content::{BoxFuture, FieldConfig};
 use app::content::{ContentType, Fields, LinkedField, LinkedWrite};
 use app::models::{Article, Tag, User};
 use laravel::db::{self, Builder};
-use laravel::model::{create, model};
+use laravel::model::{Column, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
@@ -77,6 +77,55 @@ async fn tags_save_change_and_clear(app: Application) -> laravel::Result<()> {
         ["garden", "winter", "frost"],
         "clearing keeps the tags themselves"
     );
+    Ok(())
+}
+
+/// The admin list sorts by `updated_at`, so a tag change has to move it like any other edit.
+#[laravel::test]
+async fn a_save_that_changes_only_tags_brings_the_article_to_the_top_of_the_admin_list(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for slug in ["older", "newer"] {
+        app.post("/admin/articles")
+            .acting_as(&user)
+            .json(input(slug, slug, &json!(["garden", "winter"])))
+            .await
+            .assert_redirect();
+    }
+    db::query!("UPDATE articles SET updated_at = '2026-01-02T00:00:00Z' WHERE slug = 'newer'")
+        .statement()
+        .await?;
+    db::query!("UPDATE articles SET updated_at = '2026-01-01T00:00:00Z' WHERE slug = 'older'")
+        .statement()
+        .await?;
+    let older = Article::query()
+        .filter(Article::slug.eq("older"))
+        .first_or_fail()
+        .await?;
+
+    app.put(format!("/admin/articles/{}", older.id))
+        .acting_as(&user)
+        .json(input("older", "older", &json!(["garden", "winter"])))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        Article::find_or_fail(older.id).await?.updated_at,
+        older.updated_at,
+        "a save that changes nothing is not an edit"
+    );
+
+    app.put(format!("/admin/articles/{}", older.id))
+        .acting_as(&user)
+        .json(input("older", "older", &json!(["winter", "garden"])))
+        .await
+        .assert_redirect();
+    app.get("/admin/articles")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("entries.0.title", "older")
+        .equals("entries.1.title", "newer");
     Ok(())
 }
 
@@ -465,8 +514,8 @@ impl ContentType for Failing {
         &self.title
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 }
 

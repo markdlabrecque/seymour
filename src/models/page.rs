@@ -63,8 +63,8 @@ impl ContentType for Page {
         &self.title
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 
     fn public_url(&self) -> Option<String> {

@@ -1,4 +1,5 @@
 use laravel::db::{self, Builder};
+use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
@@ -44,8 +45,8 @@ impl ContentType for Tag {
         &self.name
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 }
 

@@ -20,7 +20,7 @@ pub struct Article {
     /// When the article was first published. Unpublishing keeps it, so the slug stays locked.
     pub published_at: Option<Timestamp>,
     /// The day an editor says the article was last revised, shown to readers. It is theirs to set,
-    /// unlike `updated_at`, which moves on every save.
+    /// unlike `updated_at`, which moves on every save that changes the article.
     pub updated_on: Option<civil::Date>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -70,8 +70,8 @@ impl ContentType for Article {
         &self.title
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 
     fn public_url(&self) -> Option<String> {
