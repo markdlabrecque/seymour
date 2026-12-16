@@ -11,7 +11,7 @@ mod publication;
 mod schema;
 
 use laravel::db::Builder;
-use laravel::model::Model;
+use laravel::model::{Column, Model};
 use laravel::routing::RouteModel;
 use laravel::time::Timestamp;
 use laravel::url::RouteParam;
@@ -53,7 +53,12 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
 
     fn title(&self) -> &str;
 
-    fn updated_at(&self) -> Timestamp;
+    /// When an editor last changed the entry. A save that changes only linked fields moves it too.
+    fn updated_at_column() -> Column<Self, Timestamp>;
+
+    fn updated_at(&self) -> Timestamp {
+        *Self::updated_at_column().get(self)
+    }
 
     /// Where visitors see the entry, such as `/articles/hello`. Admin links use it.
     fn public_url(&self) -> Option<String> {

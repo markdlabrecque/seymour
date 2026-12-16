@@ -65,6 +65,17 @@ impl<M: ContentType> Fields<M> {
         }
     }
 
+    /// Each linked field's stored value for `entry`, in field order.
+    async fn linked_values(&self, entry: &M) -> laravel::Result<Vec<Value>> {
+        let mut values = Vec::new();
+        for field in self.iter() {
+            if let Some(loading) = field.load(&[entry]) {
+                values.extend(loading.await?);
+            }
+        }
+        Ok(values)
+    }
+
     fn rules(&self, entry: Option<&M>) -> Rules {
         self.iter().fold(Rules::new(), |rules, field| {
             let name = field.name();
@@ -116,6 +127,8 @@ impl<M: ContentType> Decoded<M> {
 
     /// Updates `entry`'s row, then saves the linked fields.
     ///
+    /// `updated_at` moves when a column or a linked value changed, and stays when nothing did.
+    ///
     /// # Errors
     ///
     /// Fails when the update or a linked field's save fails. With linked fields, the row keeps its
@@ -136,8 +149,20 @@ impl<M: ContentType> Decoded<M> {
         }
 
         db::transaction(async |_| {
+            let fields = M::fields();
+            let edited_at = entry.updated_at();
+            let linked = fields.linked_values(&*entry).await?;
+
             write(&mut *entry).await?;
-            save_links(&links, &*entry).await
+            save_links(&links, &*entry).await?;
+
+            // The framework moves `updated_at` only when a column of the row changed.
+            if entry.updated_at() == edited_at && fields.linked_values(&*entry).await? != linked {
+                laravel::model::UpdateBuilder::new(&mut *entry)
+                    .set(M::updated_at_column(), laravel::now())
+                    .await?;
+            }
+            Ok(())
         })
         .await
     }

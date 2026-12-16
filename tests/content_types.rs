@@ -3,7 +3,7 @@ use app::content::{ContentType, Fields};
 use app::models::{Article, Page, Tag};
 use app::support::RichText;
 use laravel::db::{self, Builder};
-use laravel::model::model;
+use laravel::model::{Column, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
@@ -57,8 +57,8 @@ impl ContentType for Drifted {
         self.title.as_deref().unwrap_or_default()
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 }
 
