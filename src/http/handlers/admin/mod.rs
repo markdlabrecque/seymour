@@ -2,8 +2,9 @@ use laravel::inertia;
 use serde::Serialize;
 
 use crate::content::{ContentType, ContentTypeProps};
-use crate::models::{Article, Page};
+use crate::models::{Article, Page, Tag};
 
+pub mod article_tags;
 pub mod entries;
 pub mod entry_options;
 pub mod entry_publication;
@@ -31,7 +32,7 @@ pub fn nav() -> Vec<NavLink> {
         href: "/admin/media".to_owned(),
     };
 
-    vec![link::<Article>(), link::<Page>(), media]
+    vec![link::<Article>(), link::<Page>(), link::<Tag>(), media]
 }
 
 fn link<M: ContentType>() -> NavLink {

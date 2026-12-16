@@ -32,6 +32,20 @@ async fn the_demo_articles_are_fixed_and_cover_every_public_feature(app: Applica
         .equals("image.url", original.as_str())
         .equals("image.srcset", format!("{small} 320w, {medium} 800w, {original} 1600w"));
 
+    app.get("/articles/a-field-guide-to-quiet-mornings")
+        .await
+        .assert_inertia()
+        .equals("tags", serde_json::json!(["slow living", "garden"]));
+    app.get("/articles?tag=slow%20living")
+        .await
+        .assert_inertia()
+        .has_count("articles", 2);
+    // Only the draft has this tag.
+    app.get("/articles?tag=reading")
+        .await
+        .assert_inertia()
+        .has_count("articles", 0);
+
     app.get("/articles/winter-reading-list").await.assert_not_found();
     assert_eq!(Article::query().count().await?, 4);
     assert_eq!(Media::query().count().await?, 1);

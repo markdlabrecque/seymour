@@ -1,6 +1,6 @@
 use app::content::fields::{Slug, Text};
 use app::content::{ContentType, Fields};
-use app::models::{Article, Page};
+use app::models::{Article, Page, Tag};
 use app::support::RichText;
 use laravel::db::{self, Builder};
 use laravel::model::model;
@@ -13,6 +13,7 @@ async fn every_content_type_matches_its_table(_app: Application) -> laravel::Res
 
     problems.extend(mismatches::<Article>().await?);
     problems.extend(mismatches::<Page>().await?);
+    problems.extend(mismatches::<Tag>().await?);
 
     assert!(
         problems.is_empty(),
@@ -91,7 +92,8 @@ async fn mismatches<M: ContentType>() -> laravel::Result<Vec<String>> {
     let fields = M::fields();
     let mut problems = Vec::new();
 
-    for field in fields.iter() {
+    // A linked field has no column; its own tests cover its tables.
+    for field in fields.iter().filter(|field| !field.is_linked()) {
         let name = field.name();
         match columns.iter().find(|column| column.name == name) {
             None => problems.push(format!("{table}.{name}: the field's column is missing from the table")),

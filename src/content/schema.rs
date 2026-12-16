@@ -89,12 +89,16 @@ impl<M: ContentType> Fields<M> {
     ///
     /// # Errors
     ///
-    /// Fails when a field's value can't be serialized.
-    pub fn entry<'a>(&self, entry: &'a M) -> laravel::Result<EntryProps<&'a <M as Model>::Key>> {
-        let values = self
-            .iter()
-            .map(|field| Ok((field.name().to_owned(), field.admin_value(entry)?)))
-            .collect::<serde_json::Result<_>>()?;
+    /// Fails when a field's value can't be serialized or a linked field can't load.
+    pub async fn entry<'a>(&self, entry: &'a M) -> laravel::Result<EntryProps<&'a <M as Model>::Key>> {
+        let mut values = Map::new();
+        for field in self.iter() {
+            let value = match field.load(&[entry]) {
+                Some(loading) => loading.await?.into_iter().next().unwrap_or(Value::Null),
+                None => field.admin_value(entry)?,
+            };
+            values.insert(field.name().to_owned(), value);
+        }
 
         Ok(EntryProps {
             id: M::META.key.get(entry),
@@ -116,9 +120,9 @@ mod tests {
     use super::*;
     use crate::content::AnyField;
     use crate::content::fields::{
-        BooleanConfig, DateConfig, MediaConfig, ReferenceConfig, RichTextConfig, SlugConfig, TextConfig,
+        BooleanConfig, DateConfig, MediaConfig, ReferenceConfig, RichTextConfig, SlugConfig, TagsConfig, TextConfig,
     };
-    use crate::models::{Article, Page};
+    use crate::models::{Article, Page, Tag};
 
     const GENERATED: &str = "resources/js/components/fields/schema.ts";
     const UPDATE: &str = "UPDATE_FIELD_SCHEMA";
@@ -139,6 +143,7 @@ mod tests {
             kind::<DateConfig>(config),
             kind::<ReferenceConfig>(config),
             kind::<MediaConfig>(config),
+            kind::<TagsConfig>(config),
         ]
     }
 
@@ -189,10 +194,12 @@ mod tests {
 
         let article = Article::fields();
         let page = Page::fields();
+        let tag = Tag::fields();
         let used = article
             .iter()
             .map(AnyField::kind)
-            .chain(page.iter().map(AnyField::kind));
+            .chain(page.iter().map(AnyField::kind))
+            .chain(tag.iter().map(AnyField::kind));
 
         for kind in used {
             assert!(
@@ -218,7 +225,8 @@ mod tests {
                 ("body", "richText", true),
                 ("updated_on", "date", false),
                 ("related_article_id", "reference", false),
-                ("image_id", "media", false)
+                ("image_id", "media", false),
+                ("tags", "tags", false)
             ]
         );
         assert_eq!(schema[0].initial, json!(""));

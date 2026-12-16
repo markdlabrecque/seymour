@@ -1,11 +1,13 @@
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::content::Publishable;
-use crate::content::fields::{public_images, published_targets};
+use crate::content::fields::{public_images, published_targets, tag_names};
 use crate::models::Article;
+use crate::support::escape_like;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,8 +17,23 @@ struct Summary {
     published_at: Option<Timestamp>,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let articles: Vec<Summary> = Article::published()
+/// `tag` lists the published articles with that tag, ignoring capitals.
+#[laravel::query]
+pub struct IndexQuery {
+    #[validate(max_length(255))]
+    tag: Option<String>,
+}
+
+pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+    let mut found = Article::published();
+    if let Some(tag) = &query.tag {
+        let tagged = db::table("article_tag")
+            .select(["article_tag.article_id"])
+            .join("tags", col("tags.id").eq(col("article_tag.tag_id")))
+            .filter(col("tags.name").like(escape_like(tag)));
+        found = found.filter(col("articles.id").is_in(tagged));
+    }
+    let articles: Vec<Summary> = found
         .order_by(Article::published_at.desc())
         .order_by(Article::id.desc())
         .get()
@@ -29,7 +46,7 @@ pub async fn index() -> laravel::Result<Page> {
         })
         .collect();
 
-    Ok(inertia::render("Articles/Index", props! { articles }))
+    Ok(inertia::render("Articles/Index", props! { articles, tag => query.tag }))
 }
 
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
@@ -46,9 +63,12 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
         .pop()
         .flatten();
 
+    let tags = tag_names(&[article.id]).await?.remove(&article.id).unwrap_or_default();
+
     Ok(inertia::render(
         "Articles/Show",
         props! {
+            tags,
             bodyHtml => article.body.to_html(),
             updatedOn => article.updated_on,
             relatedArticle => related,

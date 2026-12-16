@@ -4,6 +4,7 @@ mod media;
 mod reference;
 mod rich_text;
 mod slug;
+mod tags;
 mod text;
 
 pub use self::boolean::{Boolean, BooleanConfig};
@@ -12,4 +13,5 @@ pub use self::media::{MediaConfig, MediaField, PublicImage, public_images};
 pub use self::reference::{Link, Reference, ReferenceConfig, Referenceable, published_targets};
 pub use self::rich_text::{RichTextColumn, RichTextConfig, RichTextField};
 pub use self::slug::{Slug, SlugColumn, SlugConfig, is_slug};
+pub use self::tags::{MAX_TAGS, Tags, TagsConfig, suggestions, tag_names};
 pub use self::text::{OptionalText, RequiredText, Text, TextColumn, TextConfig};

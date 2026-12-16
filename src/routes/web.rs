@@ -3,7 +3,7 @@ use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
 use crate::http::handlers::{admin, articles, pages, sessions, welcome};
-use crate::models::{Article, Page};
+use crate::models::{Article, Page, Tag};
 
 /// Top-level addresses the site uses itself, which a page served at `/{slug}` could never have.
 /// `reserved_slugs_cover_every_top_level_route` checks it against the routes and `public/`.
@@ -48,9 +48,12 @@ pub fn routes(route: &mut Router) {
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
             admin::entry_options::routes::<Article>(route);
+            route.get("/articles/tags", admin::article_tags::index);
 
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);
+
+            admin::entries::routes::<Tag, _, _>(route, admin::entries::index::<Tag>);
 
             route
                 .get("/media", admin::media::index)

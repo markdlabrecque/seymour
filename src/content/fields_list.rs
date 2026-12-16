@@ -1,7 +1,7 @@
 use serde_json::{Map, Value};
 
 use super::ContentType;
-use super::field::{AnyField, Field};
+use super::field::{AnyField, Columned, Field, Linked, LinkedField};
 
 /// A content type's fields, in the order editors see them.
 pub struct Fields<M: ContentType> {
@@ -20,7 +20,14 @@ impl<M: ContentType> Fields<M> {
         reason = "`add` appends a field, the way the design and Nova-style builders read; it isn't arithmetic"
     )]
     pub fn add(mut self, field: impl Field<M>) -> Self {
-        self.fields.push(Box::new(field));
+        self.fields.push(Box::new(Columned(field)));
+        self
+    }
+
+    /// Adds a field that lives in other tables, which is saved after the entry's row.
+    #[must_use]
+    pub fn add_linked(mut self, field: impl LinkedField<M>) -> Self {
+        self.fields.push(Box::new(Linked(field)));
         self
     }
 

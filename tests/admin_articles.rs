@@ -194,7 +194,7 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .assert_inertia()
         .component("Admin/Entries/Create")
         .equals("schemaVersion", 1)
-        .has_count("fields", 6)
+        .has_count("fields", 7)
         .equals("fields.0.name", "title")
         .equals("fields.0.kind", "text")
         .equals("fields.0.config.maxLength", 255)
@@ -215,6 +215,12 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .equals("fields.5.name", "image_id")
         .equals("fields.5.kind", "media")
         .equals("fields.5.config.libraryUrl", "/admin/media")
+        .equals("fields.6.name", "tags")
+        .equals("fields.6.kind", "tags")
+        .equals("fields.6.initial", json!([]))
+        .equals("fields.6.config.suggestionsUrl", "/admin/articles/tags")
+        .equals("fields.6.config.maxTags", 10)
+        .equals("fields.6.config.maxLength", 50)
         .missing("entry");
 
     app.get(format!("/admin/articles/{}/edit", published.id))
@@ -227,7 +233,8 @@ async fn the_forms_get_each_fields_schema_and_the_entrys_values(app: Application
         .equals("entry.id", published.id)
         .equals("entry.values.title", published.title.as_str())
         .equals("entry.values.slug", "live")
-        .equals("entry.values.body", serde_json::to_value(&published.body)?);
+        .equals("entry.values.body", serde_json::to_value(&published.body)?)
+        .equals("entry.values.tags", json!([]));
 
     app.get(format!("/admin/articles/{}/edit", draft.id))
         .acting_as(&user)

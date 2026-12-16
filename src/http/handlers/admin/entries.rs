@@ -82,7 +82,7 @@ pub async fn store<M: ContentType>(request: Request) -> laravel::Result<Redirect
 pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Page> {
     let fields = M::fields();
     let schema = fields.schema(Some(&entry))?;
-    let entry = fields.entry(&entry)?;
+    let entry = fields.entry(&entry).await?;
 
     Ok(inertia::render(
         "Admin/Entries/Edit",
