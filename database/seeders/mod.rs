@@ -11,7 +11,7 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::jobs::make_variants::MakeVariants;
-use crate::models::{Article, Media, Page, Status, Tag, User};
+use crate::models::{Article, Media, Page, PageImageText, Status, Tag, User};
 use crate::support::RichText;
 
 const IMAGE: &[u8] = include_bytes!("demo-image.jpg");
@@ -101,7 +101,7 @@ pub async fn database() -> laravel::Result<()> {
     // Only a draft has this tag, so visitors find no list for it.
     tags.link(&reading_list, &["winter", "reading"]).await?;
 
-    create!(Page {
+    let about = create!(Page {
         title: "About",
         slug: "about",
         body: body(&[
@@ -116,12 +116,23 @@ pub async fn database() -> laravel::Result<()> {
         updated_at: at("2026-08-03T12:00:00Z")?,
     })
     .await?;
+    image_texts(
+        &about,
+        &[
+            (
+                Some(image.id),
+                "The hills in this drawing are not a real place.\nThey were drawn for the demo, so anyone may show them.",
+            ),
+            (None, "A row can also be text alone, or a picture alone."),
+        ],
+    )
+    .await?;
 
     create!(Page {
         title: "Colophon",
         slug: "colophon",
         body: body(&[p(
-            "The pages use the system sans-serif font and are styled with Tailwind. The picture on one article is an original drawing.",
+            "The pages use the system sans-serif font and are styled with Tailwind. The picture used in this demo is an original drawing.",
         )])?,
         status: Status::Published,
         published_at: at("2026-08-04T12:00:00Z")?,
@@ -141,6 +152,20 @@ pub async fn database() -> laravel::Result<()> {
     })
     .await?;
 
+    Ok(())
+}
+
+/// Gives `page` its rows of images and text, in this order.
+async fn image_texts(page: &Page, rows: &[(Option<u64>, &str)]) -> laravel::Result<()> {
+    for (position, (image_id, text)) in (0_u64..).zip(rows) {
+        create!(PageImageText {
+            page_id: page.id,
+            image_id: *image_id,
+            text: Some((*text).to_owned()),
+            position: position,
+        })
+        .await?;
+    }
     Ok(())
 }
 

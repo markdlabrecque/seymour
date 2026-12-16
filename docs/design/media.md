@@ -156,6 +156,7 @@ Under M7 (b), deleting a media row clears the Media field in each entry that use
 - The row is deleted in a transaction. The original and its variants are removed with `storage::delete` after the commit. A missing file counts as deleted, so a retry is safe.
 - If a file delete fails after the row is gone, the file is an orphan. It is logged, and M8 decides whether a sweep removes it.
 - Deleting media never deletes an entry. It only clears the reference.
+- The same rule covers images in a page's rows of images and text: each row's `image_id` is set to `null`, the row keeps its text and place, and the list of entries names the page.
 
 As built (phase P5):
 

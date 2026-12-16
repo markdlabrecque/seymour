@@ -2,6 +2,7 @@ import { createElement, type ComponentType } from 'react';
 
 import BooleanWidget from './BooleanWidget';
 import DateWidget from './DateWidget';
+import ImageTextWidget from './ImageTextWidget';
 import MediaWidget from './MediaWidget';
 import ReferenceWidget from './ReferenceWidget';
 import RichTextWidget from './RichTextWidget';
@@ -21,6 +22,7 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     date: DateWidget,
     reference: ReferenceWidget,
     media: MediaWidget,
+    imageText: ImageTextWidget,
     tags: TagsWidget,
 };
 

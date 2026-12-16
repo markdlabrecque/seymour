@@ -26,10 +26,13 @@ pub async fn index(media: Media) -> laravel::Result<Json<Vec<MediaEntry>>> {
 }
 
 async fn using<M: ContentType + Model<Key = u64>>(media: u64) -> laravel::Result<Vec<MediaEntry>> {
-    let names_it: Vec<Condition> = M::fields()
+    let fields = M::fields();
+    let columns = fields
         .iter()
         .filter(|field| field.kind() == MediaConfig::KIND)
-        .map(|field| col(field.name()).eq(media))
+        .map(|field| col(field.name()).eq(media));
+    let names_it: Vec<Condition> = columns
+        .chain(fields.iter().filter_map(|field| field.uses_media(media)))
         .collect();
     // `db::any` of no conditions matches no rows, which is right for a type with no media field.
     let found = M::admin_index().filter(db::any(names_it)).get().await?;
