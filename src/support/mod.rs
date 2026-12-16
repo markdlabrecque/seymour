@@ -1,5 +1,6 @@
 pub mod image_metadata;
 pub mod rich_text;
+pub mod xml;
 
 pub use rich_text::RichText;
 
@@ -8,4 +9,11 @@ pub use rich_text::RichText;
 #[must_use]
 pub fn escape_like(text: &str) -> String {
     text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// The public address of `path`, built from `APP_URL` so that a request's `Host` header can't
+/// change what a feed reader or search engine is told.
+#[must_use]
+pub fn site_url(path: &str) -> String {
+    format!("{}{path}", laravel::config().app.url)
 }
