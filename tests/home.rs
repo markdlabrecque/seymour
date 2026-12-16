@@ -3,10 +3,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use app::models::{Article, Page, Status, User};
+use app::models::{Article, Media, Page, Status, User};
 use app::support::RichText;
 use laravel::db;
 use laravel::model::create;
+use laravel::storage;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -140,7 +141,8 @@ async fn the_chosen_page_leaves_the_menu_and_its_address_points_to_the_front(app
         .component("Pages/Show")
         .equals("siteNav", json!([{ "label": "About", "href": "/about" }]));
 
-    app.get("/about").await.assert_head().missing("canonical");
+    let about = format!("{}/about", laravel::config().app.url);
+    app.get("/about").await.assert_head().link("canonical", &about);
     Ok(())
 }
 
@@ -210,5 +212,20 @@ async fn a_miss_gets_the_error_page_without_loading_the_menu(app: Application) -
 
     // The look for the page itself, and nothing for the header.
     assert_eq!(*queries.lock().unwrap_or_else(PoisonError::into_inner), 1);
+    Ok(())
+}
+
+/// Issue #60: the front page's rows are the article list's.
+#[laravel::test]
+async fn the_front_page_shows_each_summary_and_image(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let media = create!(Media::factory() { path: "media/sky.jpg" }).await?;
+    create!(Article::factory().published() { summary: "A summary.", image_id: Some(media.id) }).await?;
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .equals("articles.0.summary", "A summary.")
+        .equals("articles.0.image.url", storage::disk("public")?.url("media/sky.jpg").await?);
     Ok(())
 }
