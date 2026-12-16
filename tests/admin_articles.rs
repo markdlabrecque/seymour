@@ -400,6 +400,12 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .has_count("entries", 1)
         .equals("entries.0.title", "Live next week");
 
+    app.get("/admin/articles?q=next%20week&status=published")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("entries", 0);
+
     // Tags don't publish, so the filter does nothing there.
     create!(Tag { name: "live music" }).await?;
     create!(Tag { name: "bread" }).await?;
