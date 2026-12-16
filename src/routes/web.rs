@@ -45,6 +45,9 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.redirect("/", "/admin/articles");
 
+            route.get("/account", admin::account::edit);
+            route.put("/account", admin::account::update);
+
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
             admin::entry_options::routes::<Article>(route);

@@ -18,6 +18,18 @@ Use `laravel <command>` in place of `cargo run -- <command>` if you have the `la
 
 `scripts/check` and `cargo test` use the same database. Each test creates its own `laravel_N` database alongside `laravel`.
 
+### Passwords
+
+Editors change their own password on the account page, `/admin/account`, which opens from their name in the admin header. It asks for the current password, and signs them out on their other devices.
+
+For a forgotten password, set a new one from the console:
+
+```sh
+cargo run -- user:password ada@example.com   # asks for the new password
+```
+
+This signs the editor out on every device.
+
 To stop the database, run `docker compose stop`. Your data stays in the named volume `seymour-postgres` and comes back with `docker compose up -d`. To wipe it, run `docker compose down -v`, which removes the container and the volume, then run the migrations again.
 
 ## Licence
