@@ -125,12 +125,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_unpublished_entry_was_published_when_it_has_a_first_published_time() {
+    // Telling a past time from a future one needs the application's clock.
+    #[laravel::test]
+    async fn an_unpublished_entry_was_published_when_it_has_a_first_published_time() {
         let unpublished = article(Status::Draft, Some(Timestamp::UNIX_EPOCH));
 
-        assert!(unpublished.was_published());
-        assert!(!unpublished.is_published());
+        crate::testing::create()
+            .scope(async || {
+                assert!(unpublished.was_published());
+                assert!(!unpublished.is_published());
+            })
+            .await;
     }
 
     #[test]
