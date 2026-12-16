@@ -23,6 +23,8 @@ export interface WidgetProps<K extends FieldKind = FieldKind> {
     error: string | undefined;
     /** Every error at the field's name or below it, by its path, such as `image_texts.1.text`. */
     errors: Record<string, string | undefined>;
+    /** The value of the field this one is filled from, on a form that fills it. */
+    source: string | undefined;
 }
 
 export const inputClass =

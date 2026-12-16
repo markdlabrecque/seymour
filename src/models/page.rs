@@ -50,6 +50,7 @@ impl ContentType for Page {
             .add(Text::new(Self::title, "Title").max_length(255))
             .add(
                 Slug::new(Self::slug, "Slug")
+                    .from(Self::title)
                     .unique()
                     .example("about-us")
                     .reserved(RESERVED)

@@ -5,7 +5,11 @@ export const FIELD_SCHEMA_VERSION = 1;
 
 export type TextConfig = { maxLength: number | null, };
 
-export type SlugConfig = { maxLength: number, prefix: string, locked: boolean, hint: string, lockedHint: string, };
+export type SlugConfig = { maxLength: number, prefix: string, locked: boolean, hint: string, lockedHint: string, 
+/**
+ * The name of the field a new entry's slug is filled from.
+ */
+source: string | null, };
 
 export type RichTextConfig = Record<symbol, never>;
 

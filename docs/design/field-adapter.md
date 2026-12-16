@@ -239,7 +239,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | Field | Column type | Rules and decode | Widget (`kind`) | `public_value` |
 | --- | --- | --- | --- | --- |
 | `Text` | `String` / `Option<String>` | `required`, `max_length(n)`; normalize trims | `text`: `<input>`, or `<textarea>` with `.multiline()` | the string |
-| `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true | the string |
+| `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true; `.from(column)` names the field a new entry's slug is filled from | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true; on the New form, filled from the `config.source` field until the editor types a slug | the string |
 | `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
 | `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
 | `Date` | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
@@ -272,7 +272,8 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
     { "name": "slug", "kind": "slug", "label": "Slug", "required": true, "initial": "",
       "config": { "maxLength": 255, "prefix": "/articles/", "locked": false,
                   "hint": "Lowercase letters, numbers and hyphens. It locks when the article is first published.",
-                  "lockedHint": "Locked: this article has been published, so its address may already be shared." } },
+                  "lockedHint": "Locked: this article has been published, so its address may already be shared.",
+                  "source": "title" } },
     { "name": "body", "kind": "richText", "label": "Body", "required": true,
       "initial": { "type": "doc", "content": [{ "type": "paragraph" }] }, "config": {} }
   ],

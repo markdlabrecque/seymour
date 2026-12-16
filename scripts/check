@@ -40,6 +40,9 @@ npm run --silent check
 step "Frontend types (tsc, strict)"
 npm run --silent types:check
 
+step "Frontend tests"
+npm run --silent test
+
 step "Frontend build"
 npm run --silent build
 
