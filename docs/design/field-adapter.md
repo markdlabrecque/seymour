@@ -472,24 +472,28 @@ pub trait Publishable: ContentType {
     fn published_at_column() -> Column<Self, Option<Timestamp>>;
 
     fn is_published(&self) -> bool {
-        *Self::status_column().get(self) == Status::Published
+        *Self::status_column().get(self) == Status::Published && !self.goes_live_later()
     }
 
     /// Unpublishing keeps `published_at`, so a once-published entry keeps its slug locked.
     fn was_published(&self) -> bool {
-        Self::published_at_column().get(self).is_some()
+        Self::published_at_column().get(self).is_some() && !self.goes_live_later()
     }
 
     fn published() -> Query<Self> {
-        Self::query().filter(Self::status_column().eq(Status::Published))
+        let published_at = Self::published_at_column();
+        Self::query()
+            .filter(Self::status_column().eq(Status::Published))
+            .filter(published_at.is_null() | published_at.le(Some(laravel::now().timestamp())))
     }
 }
 ```
 
-- `admin::entry_publication::{routes, store, destroy}::<M: Publishable>` replaces `article_publication`. `store` sets `Published` and sets `published_at` only when it is empty. `destroy` sets `Draft` and keeps `published_at`. It writes through `UpdateBuilder::set`, which Phase 1 verified (point 2 in Section 2). The `POST` and `DELETE {member}/publication` URIs stay the same.
+- `admin::entry_publication::{routes, store, destroy}::<M: Publishable>` replaces `article_publication`. `store` sets `Published` and sets `published_at` only when it is empty. `destroy` sets `Draft` and keeps `published_at`, except for a scheduled entry, which was never live: its `published_at` is cleared. It writes through `UpdateBuilder::set`, which Phase 1 verified (point 2 in Section 2). The `POST` and `DELETE {member}/publication` URIs stay the same.
 - Flash messages come from `M::LABEL`, such as `"{label} published."` and `"{label} unpublished. Its address stays reserved."`, so Article's wording doesn't change. The slug widget's hints use the lowercase label in the same way ("It locks when the page is first published.").
 - `Status` moves from `src/models/article.rs` to `src/content/publication.rs`. `crate::models` re-exports it, so `app::models::Status` keeps working in tests. Page stores it in the same kind of `status` text column, with a default of `draft`.
 - `ContentType::publication(&self) -> Option<Publication>` defaults to `None`. Without specialization there is no blanket impl, so each `Publishable` type overrides it in one line, and the generic Edit page reads `entry.publication` from it.
+- Scheduling is `status` `published` with a `published_at` in the future, so there is no extra column or job. Every public read must use `published()`. `store` takes an optional `publish_at`, which must be in the future. It is allowed only for types with `SCHEDULABLE` (Article and Page) and only for entries that have never been live, since a new time would overwrite the first-published one and unlock the slug. `Publication.status` is `draft`, `scheduled` or `published`.
 - Both types lock their slug with `Slug::locked_when(Self::was_published)`. Article's `is_slug_locked` from Phase 1 is removed.
 
 **Preview.** `GET /admin/{articles,pages}/{id}/preview` shows a signed-in editor the saved entry as visitors would see it, published or not. Each type's public handler and its preview share one `render` function and page component. The preview adds a `preview` prop, which `SiteLayout` draws as a bar, and the public header's `siteNav`, which admin addresses otherwise don't get. `ContentType::preview_url` (default `None`) gives the edit form its link.

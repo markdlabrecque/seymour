@@ -13,37 +13,88 @@ pub enum Status {
     Published,
 }
 
+/// What an entry is right now, as the admin shows it. A scheduled entry is stored as
+/// [`Status::Published`] with a `published_at` that hasn't arrived, so it goes live with no job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Draft,
+    Scheduled,
+    Published,
+}
+
 /// Whether an entry is live, for content types that publish.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Publication {
     #[cfg_attr(test, ts(type = "PublicationStatus"))]
-    pub status: Status,
-    // When the entry was first published. Unpublishing keeps it.
+    pub status: State,
+    // When the entry first went live, or will. Unpublishing a live entry keeps it.
     #[cfg_attr(test, ts(type = "string | null"))]
     pub published_at: Option<Timestamp>,
+    pub can_schedule: bool,
 }
 
 /// A content type with a draft or published status and a first-published timestamp.
 pub trait Publishable: ContentType {
+    /// Whether editors can pick a future time for an entry to go live.
+    const SCHEDULABLE: bool = false;
+
     fn status_column() -> Column<Self, Status>;
 
     fn published_at_column() -> Column<Self, Option<Timestamp>>;
 
+    /// Whether the entry is live.
     fn is_published(&self) -> bool {
-        *Self::status_column().get(self) == Status::Published
+        *Self::status_column().get(self) == Status::Published && !self.goes_live_later()
     }
 
-    /// Whether the entry was ever published. Unpublishing keeps `published_at`, so a once-published
+    fn is_scheduled(&self) -> bool {
+        *Self::status_column().get(self) == Status::Published && self.goes_live_later()
+    }
+
+    /// Whether the entry has ever been live. Unpublishing keeps `published_at`, so a once-published
     /// entry keeps its slug locked.
     fn was_published(&self) -> bool {
-        Self::published_at_column().get(self).is_some()
+        Self::published_at_column().get(self).is_some() && !self.goes_live_later()
     }
 
-    /// The published entries.
+    fn goes_live_later(&self) -> bool {
+        Self::published_at_column()
+            .get(self)
+            .is_some_and(|at| at > laravel::now().timestamp())
+    }
+
+    /// Only a never-live entry can be scheduled: a new time would overwrite when it was first
+    /// published, and so unlock its slug.
+    fn can_schedule(&self) -> bool {
+        Self::SCHEDULABLE && !self.is_published() && !self.was_published()
+    }
+
+    fn publication_state(&self) -> Publication {
+        let status = if self.is_published() {
+            State::Published
+        } else if self.is_scheduled() {
+            State::Scheduled
+        } else {
+            State::Draft
+        };
+
+        Publication {
+            status,
+            published_at: *Self::published_at_column().get(self),
+            can_schedule: self.can_schedule(),
+        }
+    }
+
+    /// The live entries.
     fn published() -> Builder<Self> {
-        <Self as ContentType>::query().filter(Self::status_column().eq(Status::Published))
+        let published_at = Self::published_at_column();
+
+        <Self as ContentType>::query()
+            .filter(Self::status_column().eq(Status::Published))
+            .filter(published_at.is_null() | published_at.le(Some(laravel::now().timestamp())))
     }
 }
 
