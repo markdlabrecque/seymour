@@ -168,7 +168,7 @@ mod tests {
         blocks.extend(kinds.iter().map(|(_, _, decl)| format!("export {decl}")));
         blocks.push(format!("export {}", FieldSchema::<()>::decl(&config)));
         blocks.push(format!("export type FieldSchema =\n{};", members.join("\n")));
-        blocks.push("export type PublicationStatus = 'draft' | 'published';".to_owned());
+        blocks.push("export type PublicationStatus = 'draft' | 'scheduled' | 'published';".to_owned());
         blocks.push(format!("export {}", Publication::decl(&config)));
         blocks.push(format!("export {}", EntryProps::<u64>::decl(&config)));
         blocks.push(format!("export {}", ContentTypeProps::decl(&config)));

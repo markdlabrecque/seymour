@@ -20,7 +20,7 @@ use serde::Serialize;
 pub use self::field::{AnyField, Assignment, BoxFuture, Decoding, Field, FieldError, LinkedField, LinkedWrite};
 pub use self::fields_list::Fields;
 pub use self::pipeline::Decoded;
-pub use self::publication::{Publication, Publishable, Status};
+pub use self::publication::{Publication, Publishable, State, Status};
 pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
 
 /// A model that editors manage through its [`fields`](Self::fields).

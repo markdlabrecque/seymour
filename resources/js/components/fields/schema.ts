@@ -54,9 +54,9 @@ export type FieldSchema =
     | (FieldSchemaOf<ImageTextConfig> & { kind: 'imageText' })
     | (FieldSchemaOf<TagsConfig> & { kind: 'tags' });
 
-export type PublicationStatus = 'draft' | 'published';
+export type PublicationStatus = 'draft' | 'scheduled' | 'published';
 
-export type Publication = { status: PublicationStatus, publishedAt: string | null, };
+export type Publication = { status: PublicationStatus, publishedAt: string | null, canSchedule: boolean, };
 
 export type Entry = { id: number, values: Record<string, unknown>, publicUrl: string | null, previewUrl: string | null, publication: Publication | null, };
 

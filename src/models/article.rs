@@ -19,7 +19,8 @@ pub struct Article {
     pub image_id: Option<u64>,
     #[default]
     pub status: Status,
-    /// When the article was first published. Unpublishing keeps it, so the slug stays locked.
+    /// When the article first went live, or will. Unpublishing a live article keeps it, so the slug
+    /// stays locked.
     pub published_at: Option<Timestamp>,
     /// The day an editor says the article was last revised, shown to readers. It is theirs to set,
     /// unlike `updated_at`, which moves on every save that changes the article.
@@ -100,10 +101,7 @@ impl ContentType for Article {
     }
 
     fn publication(&self) -> Option<Publication> {
-        Some(Publication {
-            status: *Self::status_column().get(self),
-            published_at: *Self::published_at_column().get(self),
-        })
+        Some(self.publication_state())
     }
 }
 
@@ -114,6 +112,8 @@ impl Referenceable for Article {
 }
 
 impl Publishable for Article {
+    const SCHEDULABLE: bool = true;
+
     fn status_column() -> Column<Self, Status> {
         Self::status
     }
