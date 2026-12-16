@@ -93,7 +93,11 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         None => "Articles".to_owned(),
     };
     // Each page of the list is canonical for itself, not a copy of page one.
-    head::merge(Head::new().title(title).paginated(&page));
+    let mut head = Head::new().title(title);
+    if page.current_page() > 1 {
+        head = head.canonical_with_query(["tag", "page"]);
+    }
+    head::merge(head);
 
     let images = public_images(page.items(), Article::image_id).await?;
     let mut images = images.into_iter();

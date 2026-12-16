@@ -133,7 +133,7 @@ async fn page_links_keep_the_tag(app: Application) -> laravel::Result<()> {
     app.get(next)
         .await
         .assert_head()
-        .link("canonical", "http://localhost/articles?tag=slow%20cooking&page=2");
+        .link("canonical", "http://localhost/articles?tag=slow+cooking&page=2");
 
     app.get(next)
         .await
