@@ -15,7 +15,11 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
             {preview && (
                 <aside aria-label="Preview" className="border-b border-amber-300 bg-amber-50 text-sm text-amber-900">
                     <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 sm:px-6">
-                        <p>Preview: only signed-in editors can see this</p>
+                        <p>
+                            {preview.held
+                                ? 'Preview of edits not published yet: visitors still see the published version. Only signed-in editors can see this.'
+                                : 'Preview: only signed-in editors can see this'}
+                        </p>
                         <Link href={preview.editUrl} className="font-medium underline underline-offset-4">
                             Back to editor
                         </Link>

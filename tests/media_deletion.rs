@@ -91,11 +91,13 @@ async fn the_entries_that_will_lose_the_image_are_listed_before_anything_is_dele
                 "label": "Article",
                 "title": "Harbour walk",
                 "editUrl": format!("/admin/articles/{}/edit", published.id),
+                "held": false,
             },
             {
                 "label": "Article",
                 "title": "Spring garden",
                 "editUrl": format!("/admin/articles/{}/edit", draft.id),
+                "held": false,
             },
         ]));
 

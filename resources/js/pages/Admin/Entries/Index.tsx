@@ -13,6 +13,8 @@ interface Row {
     title: string;
     publicUrl: string | null;
     publication: Publication | null;
+    /** Whether a live entry has edits waiting to be published. */
+    held: boolean;
     updatedAt: string;
     /** The words around a search's match outside the title, marked where they matched. */
     extract: Segment[] | null;
@@ -131,6 +133,11 @@ export default function Index({
                                             </p>
                                         )}
                                     <StatusBadge status={entry.publication.status} />
+                                    {entry.held && (
+                                        <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                            Edits not published
+                                        </span>
+                                    )}
                                 </div>
                             )}
                         </li>

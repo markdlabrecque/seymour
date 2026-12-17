@@ -104,6 +104,11 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
     fn uses_media(&self, _media: u64) -> Option<Condition> {
         None
     }
+
+    /// Whether a submitted `value`, such as a held copy's, names media `media`.
+    fn names_media(&self, _value: &Value, _media: u64) -> bool {
+        false
+    }
 }
 
 /// A boxed future, so the object-safe [`AnyField`] can name async work.
@@ -146,6 +151,11 @@ pub trait LinkedField<M: ContentType>: Send + Sync + 'static {
     /// The condition for entries that use the media file `media` through this field.
     fn uses_media(&self, _media: u64) -> Option<Condition> {
         None
+    }
+
+    /// [`Field::names_media`] for a linked value.
+    fn names_media(&self, _value: &Value, _media: u64) -> bool {
+        false
     }
 
     /// Turns the submitted value into the write that saves it, once the rules have passed.
@@ -258,6 +268,11 @@ pub trait AnyField<M: ContentType>: Send + Sync {
         None
     }
 
+    /// [`Field::names_media`] or [`LinkedField::names_media`].
+    fn names_media(&self, _value: &Value, _media: u64) -> bool {
+        false
+    }
+
     /// Whether the field is a [`LinkedField`], which has no column.
     fn is_linked(&self) -> bool {
         false
@@ -331,6 +346,10 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for Columned<F> {
 
     fn uses_media(&self, media: u64) -> Option<Condition> {
         Field::uses_media(&self.0, media)
+    }
+
+    fn names_media(&self, value: &Value, media: u64) -> bool {
+        Field::names_media(&self.0, value, media)
     }
 
     fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>> {
@@ -420,6 +439,10 @@ impl<M: ContentType, F: LinkedField<M>> AnyField<M> for Linked<F> {
 
     fn uses_media(&self, media: u64) -> Option<Condition> {
         self.0.uses_media(media)
+    }
+
+    fn names_media(&self, value: &Value, media: u64) -> bool {
+        self.0.names_media(value, media)
     }
 
     fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>> {

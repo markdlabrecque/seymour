@@ -235,11 +235,13 @@ async fn the_media_lists_entries_that_use_it_in_their_body(app: Application) -> 
                 "label": "Article",
                 "title": "Quoted image",
                 "editUrl": format!("/admin/articles/{}/edit", article.id),
+                "held": false,
             },
             {
                 "label": "Page",
                 "title": "About",
                 "editUrl": format!("/admin/pages/{}/edit", page.id),
+                "held": false,
             },
         ]));
     Ok(())

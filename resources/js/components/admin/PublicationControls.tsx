@@ -11,6 +11,8 @@ interface Props {
     /** Where publish and unpublish requests go, such as `/admin/articles/7/publication`. */
     url: string;
     publicUrl: string | null;
+    /** Whether a live entry has held edits, which the preview then shows. */
+    held: boolean;
     previewUrl: string | null;
     publication: Publication;
     unsaved: boolean;
@@ -31,6 +33,7 @@ export default function PublicationControls({
     url,
     publicUrl,
     previewUrl,
+    held,
     publication,
     unsaved,
     saving,
@@ -81,6 +84,7 @@ export default function PublicationControls({
                         View public page
                     </Link>
                 )}
+                {held && preview}
                 <button
                     type="button"
                     disabled={saving}

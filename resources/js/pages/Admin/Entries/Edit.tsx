@@ -40,6 +40,7 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
                         url={`${url}/publication`}
                         publicUrl={entry.publicUrl}
                         previewUrl={entry.previewUrl}
+                        held={notice.held}
                         publication={entry.publication}
                         unsaved={form.isDirty}
                         saving={form.processing}

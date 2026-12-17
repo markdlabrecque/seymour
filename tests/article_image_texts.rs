@@ -140,8 +140,8 @@ async fn deleting_media_empties_each_rows_image_and_names_the_article_once(app: 
         .header("Accept", "application/json")
         .await
         .assert_exact_json(json!([
-            { "label": "Article", "title": "Lighthouse", "editUrl": format!("/admin/articles/{}/edit", only_a_row.id) },
-            { "label": "Article", "title": "Harbour", "editUrl": format!("/admin/articles/{}/edit", article.id) },
+            { "label": "Article", "title": "Lighthouse", "editUrl": format!("/admin/articles/{}/edit", only_a_row.id), "held": false },
+            { "label": "Article", "title": "Harbour", "editUrl": format!("/admin/articles/{}/edit", article.id), "held": false },
         ]));
 
     app.delete(format!("/admin/media/{}", media.id))
