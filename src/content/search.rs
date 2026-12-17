@@ -13,6 +13,13 @@ pub struct Segment {
     marked: bool,
 }
 
+impl Segment {
+    #[must_use]
+    pub fn unmarked(text: String) -> Self {
+        Self { text, marked: false }
+    }
+}
+
 /// Entries of `table` that hold every word of `terms`, in the entry itself or its rows.
 #[must_use]
 pub fn matches(table: &str, terms: &str) -> Condition {

@@ -36,6 +36,9 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
                                 {link.label}
                             </Link>
                         ))}
+                        <Link href="/search" className="text-zinc-600 hover:text-zinc-900">
+                            Search
+                        </Link>
                         {editUrl && !preview && (
                             <Link href={editUrl} className="text-zinc-900 underline underline-offset-4">
                                 Edit
