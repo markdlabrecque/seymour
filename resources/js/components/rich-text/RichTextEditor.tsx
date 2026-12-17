@@ -70,6 +70,7 @@ export default function RichTextEditor({
     const [picking, setPicking] = useState(false);
     const linkFieldId = `${id}-link`;
     const [asText] = useState(textPaste);
+    const byKeyboard = useRef(false);
 
     /** Handles a paste or drop of files, and leaves one of text to the editor. */
     function takeFiles(data: DataTransfer | null, pos: number) {
@@ -111,6 +112,9 @@ export default function RichTextEditor({
             onLoad?.(storedJson(editor.getJSON()));
         },
         onUpdate: ({ editor }) => onChange(storedJson(editor.getJSON())),
+        onSelectionUpdate: ({ editor }) => {
+            if (byKeyboard.current) clearBars(editor.view);
+        },
         editorProps: {
             attributes: {
                 id,
@@ -129,13 +133,18 @@ export default function RichTextEditor({
                 setNotice('');
                 return asText.transformPastedText(text, plain);
             },
-            // Keeps the caret clear of the sticky toolbar and Save bar; ProseMirror scrolls otherwise.
-            handleScrollToSelection: (view) => {
-                const caret = view.coordsAtPos(view.state.selection.head);
-                const delta = scrollToClear(caret, window.innerHeight, stickyInsets());
-                if (delta === 0) return false;
-                window.scrollBy(0, delta);
-                return true;
+            handleScrollToSelection: clearBars,
+            // Arrow keys and typing move the caret natively, without asking ProseMirror to scroll, and the
+            // browser counts a caret behind a sticky bar as visible. A pointer selection is left where it is.
+            handleDOMEvents: {
+                keydown: () => {
+                    byKeyboard.current = true;
+                    return false;
+                },
+                mousedown: () => {
+                    byKeyboard.current = false;
+                    return false;
+                },
             },
             handlePaste: (view, event, slice) =>
                 takeFiles(event.clipboardData, view.state.selection.from) || asText.handlePaste(view, event, slice),
@@ -224,6 +233,14 @@ export default function RichTextEditor({
             )}
         </div>
     );
+}
+
+/** Scrolls the caret out from under the sticky toolbar and Save bar, and says whether it had to. */
+function clearBars(view: EditorView): boolean {
+    const delta = scrollToClear(view.coordsAtPos(view.state.selection.head), window.innerHeight, stickyInsets());
+    if (delta === 0) return false;
+    window.scrollBy(0, delta);
+    return true;
 }
 
 /** Where an image dropped at a point goes: before or after the block there, by the half it lands on. */

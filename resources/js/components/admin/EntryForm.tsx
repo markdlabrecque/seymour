@@ -200,7 +200,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             )}
             <div
                 ref={saveBar}
-                className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white/95 py-3 backdrop-blur"
+                className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white p-3"
             >
                 <button
                     ref={submitButton}
@@ -214,6 +214,14 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                 </button>
                 {form.isDirty && <span className="text-sm text-zinc-500">Unsaved changes</span>}
                 <SaveFailure failure={failure} />
+                {/* The field that was refused can be far above this bar. A stale copy has its own notice. */}
+                <output className="text-sm text-red-700">
+                    {Object.keys(errors).some((key) => key !== 'updated_at') && (
+                        <>
+                            <strong className="font-semibold">Not saved.</strong> Check the message by the field.
+                        </>
+                    )}
+                </output>
             </div>
         </form>
     );
