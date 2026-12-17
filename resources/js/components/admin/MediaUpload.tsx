@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import FieldError, { errorId } from '@/components/fields/FieldError';
 import { inputClass } from '@/components/fields/types';
 
+import { uploadAccept } from './imageTypes';
+
 /** A library file, as `GET` and `POST /admin/media` send it. */
 export interface MediaItem {
     id: number;
@@ -22,9 +24,6 @@ export interface MediaItem {
     /** The name of the uploaded file. `null` for images uploaded before it was kept. */
     originalName: string | null;
 }
-
-/** The image types the library accepts, as the upload field's `accept` lists them. */
-export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'];
 
 export const primaryButton =
     'rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60';
@@ -92,7 +91,7 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     id={fileId}
                     ref={fileInput}
                     type="file"
-                    accept={ACCEPTED_IMAGE_TYPES.join(',')}
+                    accept={uploadAccept()}
                     onChange={(event) => {
                         form.setData('file', event.target.files?.[0] ?? null);
                         form.clearErrors('file');
@@ -103,7 +102,7 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1.5 file:font-medium hover:file:bg-zinc-100"
                 />
                 <p id={`${fileId}-hint`} className="mt-1 text-sm text-zinc-500">
-                    JPEG, PNG, GIF, WebP or BMP, up to 10 MB. HEIC isn’t supported; export it as JPEG.
+                    JPEG, PNG, GIF, WebP, BMP or HEIC, up to 10 MB. HEIC photos are saved as JPEG.
                 </p>
                 <FieldError name={fileId} error={fileError} />
             </div>
