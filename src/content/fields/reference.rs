@@ -115,6 +115,18 @@ where
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
     }
 
+    async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
+        let Some(id) = value.as_u64() else {
+            return Ok(Vec::new());
+        };
+        let target = <T as ContentType>::query().filter(col(T::META.key.name()).eq(id));
+        if target.count().await? > 0 {
+            return Ok(Vec::new());
+        }
+        *value = Value::Null;
+        Ok(vec![self.label.to_lowercase()])
+    }
+
     fn check(&self, value: &Option<u64>, entry: Option<&M>) -> Result<(), FieldError> {
         match Self::own_key(entry) {
             Some(key) if *value == Some(key) => Err(FieldError::new(format!(

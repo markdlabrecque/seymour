@@ -6,7 +6,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::model::Model;
 use serde_json::Value;
 
-use crate::content::ContentType;
+use crate::content::{self, ContentType};
 
 // Admin pages read the backup folder, and its default holds the developer's own backups.
 const NO_BACKUPS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/no-backups");
@@ -57,7 +57,7 @@ pub fn configure() -> ApplicationBuilder {
 /// Fails when the entry can't be read or its time can't be serialized.
 pub async fn opened_now<M: ContentType>(key: <M as Model>::Key, mut body: Value) -> laravel::Result<Value> {
     let entry = <M as ContentType>::query().find_or_fail(key).await?;
-    body["updated_at"] = serde_json::to_value(entry.updated_at())?;
+    body["updated_at"] = serde_json::to_value(content::version(&entry).await?)?;
     Ok(body)
 }
 

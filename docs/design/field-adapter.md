@@ -337,6 +337,12 @@ The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> larave
 
 The form holds the version it was filled from, not the latest prop: a refused save brings newer props with it. A save in the same window takes the new version. Publishing and unpublishing move `updated_at` but load nothing into the form, so the window takes that version only if the stored values are still the ones it was filled from (`version.ts`). A browser copy of unsaved writing keeps its version, so restoring an old one is refused too.
 
+**Held edits.** A live entry can hold one edited copy of its form, in `held_edits`, that visitors don't see. It is not a history: saving again replaces it. `/admin/{type}/{id}/held-edit` takes the form and `updated_at` as an update does: `PUT` keeps the values after the same validation, `POST` publishes the sent values, and `DELETE` discards the copy. Drafts and scheduled entries refuse all three. Keeping writes only the `held_edits` row, so a typed tag is created on publish.
+
+The version that every write compares is then the newer of the entry's and the copy's `updated_at` (`content::version`), and any save of the entry removes the copy, in the same transaction. The edit form still sends the entry's own `updatedAt`, so while a copy exists its save is refused.
+
+Unpublishing saves the copy into the draft first, so it can be refused by a field rule, such as a tag name taken since. `Fields::with_held` lays the copy over the form's values. Each field's `prune` leaves out media, tags and related entries deleted since, and `with_held` names them.
+
 **Lost races.** A `unique` or `only_one` rule checks before the write, so another save can take the value in between and the unique index refuses the write. `Fields::store` and `Fields::save` then validate again, now that the other save has committed, and answer with the usual field message instead of a server error.
 
 **Authorization.** Today the `Authenticate` middleware on the `/admin` group means any signed-in user can edit. That stays. A later `ContentType::policy()` hook can add per-type policies without changing the handlers.

@@ -12,6 +12,7 @@ pub mod account;
 pub mod article_preview;
 pub mod article_tags;
 pub mod entries;
+pub mod entry_held_edit;
 pub mod entry_options;
 pub mod entry_publication;
 pub mod media;
