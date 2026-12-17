@@ -1,5 +1,6 @@
 //! Full-text search over the words of articles and pages. What is indexed and how matches are
-//! ranked and quoted is defined by the SQL functions of the `add_text_search` migration.
+//! ranked and quoted is defined by the SQL functions of the `add_text_search` migration, as
+//! changed by `search_words_in_tags`.
 
 use std::collections::HashMap;
 
@@ -23,7 +24,7 @@ impl Segment {
 /// Entries of `table` that hold every word of `terms`, in the entry itself or its rows.
 #[must_use]
 pub fn matches(table: &str, terms: &str) -> Condition {
-    db::raw!("search_document({table}, id, search) @@ plainto_tsquery(search_config(), {terms})").into()
+    db::raw!("search_document({table}, id, search) @@ search_query({terms})").into()
 }
 
 /// What quotes the words around `terms` in each of `ids` that holds any of them outside its title.

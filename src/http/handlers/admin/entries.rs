@@ -84,10 +84,7 @@ pub async fn index<M: ContentType + Model<Key = u64>>(Query(mut query): Query<In
                 .filter(in_title | search::matches(table, q))
                 .unordered()
                 .order_by(db::raw!("strpos(lower(title), lower({q})) > 0").desc())
-                .order_by(
-                    db::raw!("ts_rank(search_document({table}, id, search), plainto_tsquery(search_config(), {q}))")
-                        .desc(),
-                )
+                .order_by(db::raw!("ts_rank(search_document({table}, id, search), search_query({q}))").desc())
                 .order_by(M::updated_at_column().desc())
                 .order_by(db::raw!("id").desc())
         } else {
