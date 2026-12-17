@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Lists backups, or replaces the site's content and images with one of them.
+# See "Backups" in README.md.
+set -euo pipefail
+
+# shellcheck source=lib/backup.sh
+source "$(dirname "$0")/lib/backup.sh"
+
+[[ $# -le 1 ]] || die "usage: scripts/restore [backup]"
+
+rows_of() {
+    awk -F '\t' -v table="public.$2" '$1 == table { print $2 }' "$1/rows.tsv"
+}
+
+list() {
+    local setting_value dir name names
+    setting_value=$(setting BACKUP_DIR)
+    dir=$(folder "${setting_value:-$HOME/seymour-backups}")
+    names=$(backups_in "$dir")
+    if [[ -z $names ]]; then
+        say "No backups in $dir"
+        return
+    fi
+    say "Backups in $dir, oldest first:"
+    for name in $names; do
+        printf '  %s  taken %s  articles: %s, pages: %s, images: %s\n' "$name" "$(cat "$dir/$name/created")" \
+            "$(rows_of "$dir/$name" articles)" "$(rows_of "$dir/$name" pages)" "$(rows_of "$dir/$name" media)"
+    done
+    say "Restore one with: scripts/restore <name>"
+}
+
+damaged() {
+    die "this backup is damaged ($*); nothing was changed"
+}
+
+# Everything that can be checked before the current site is touched.
+check_backup() {
+    local hash path
+    (cd "$SOURCE" && sha -c checksums >/dev/null 2>&1) || damaged "its records do not match their checksums"
+    while IFS=$'\t' read -r hash path; do
+        case /$path/ in
+            */../* | //*) damaged "it names a file outside storage/app" ;;
+        esac
+        [[ $hash =~ ^[0-9a-f]{64}$ && -f $STORE/$hash ]] || damaged "a stored copy of $path is missing"
+        [[ $(hash_of "$STORE/$hash") == "$hash" ]] || damaged "the stored copy of $path has changed"
+    done <"$SOURCE/files.tsv"
+}
+
+# The restored database holds the rows the dump holds, and every image it names is in the backup.
+check_database() {
+    local table count found
+    found=$(sql "$STAGING_DB" -At -F $'\t' -c \
+        "select schemaname || '.' || tablename from pg_tables where schemaname = 'public'")
+    [[ $(printf '%s\n' "$found" | LC_ALL=C sort) == "$(cut -f1 "$SOURCE/rows.tsv" | LC_ALL=C sort)" ]] ||
+        die "the restored database does not have the backup's tables; nothing was changed"
+    while IFS=$'\t' read -r table count; do
+        found=$(sql "$STAGING_DB" -At -c "select count(*) from $table")
+        [[ $found == "$count" ]] ||
+            die "the restored $table has $found rows instead of $count; nothing was changed"
+    done <"$SOURCE/rows.tsv"
+
+    [[ $(rows_of "$SOURCE" media) ]] || return 0
+    sql "$STAGING_DB" -At -c "
+        select case disk when 'public' then 'public/' else 'private/' end || file
+        from media, lateral (
+            select path as file
+            union all select value from jsonb_each_text(variants)
+        ) as files" >"$WORK/named"
+    awk -F '\t' '
+        FILENAME == ARGV[1] { have[$2] = 1; next }
+        FILENAME == ARGV[2] { have[$0] = 1; next }
+        !($0 in have) { print; lost = 1 }
+        END { exit lost }
+    ' "$SOURCE/files.tsv" "$SOURCE/missing.txt" "$WORK/named" >&2 ||
+        die "the backup lacks the images listed above; nothing was changed"
+}
+
+# The new files, beside storage/app so that moving them in is a rename.
+stage_files() {
+    local hash path
+    umask "$APP_UMASK"
+    rm -rf "$STAGING"
+    mkdir -p "$STAGING/public" "$STAGING/private"
+    while IFS=$'\t' read -r hash path; do
+        mkdir -p "$STAGING/$(dirname "$path")"
+        # Not `cp -p`: the stored copy is private, and the app's files need not be.
+        cat "$STORE/$hash" >"$STAGING/$path"
+        [[ $(hash_of "$STAGING/$path") == "$hash" ]] || die "could not copy $path; nothing was changed"
+    done <"$SOURCE/files.tsv"
+    umask 077
+}
+
+# Database names change in one transaction, then the files move. A failure part way puts both back.
+swap() {
+    local had_database=$1
+    # From here to the end, stopping half way is worse than finishing.
+    trap '' INT TERM HUP
+
+    if [[ $had_database == yes ]]; then
+        sql postgres -c "set client_min_messages = warning" -c "drop database if exists \"$PREVIOUS_DB\" with (force)"
+        # Stops a running site reconnecting between the disconnect and the rename.
+        CLOSED=yes
+        sql postgres -c "alter database \"$DB_NAME\" allow_connections false"
+        sql postgres -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = '$DB_NAME'" >/dev/null
+        sql postgres -c "alter database \"$DB_NAME\" rename to \"$PREVIOUS_DB\";
+            alter database \"$STAGING_DB\" rename to \"$DB_NAME\";"
+        CLOSED=no
+    else
+        sql postgres -c "alter database \"$STAGING_DB\" rename to \"$DB_NAME\""
+    fi
+
+    local files=0
+    swap_files || files=$?
+    if [[ $files -ne 0 ]]; then
+        sql postgres -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = '$DB_NAME'" >/dev/null
+        if [[ $had_database == yes ]]; then
+            sql postgres -c "alter database \"$DB_NAME\" rename to \"$STAGING_DB\";
+                alter database \"$PREVIOUS_DB\" rename to \"$DB_NAME\";"
+            sql postgres -c "alter database \"$DB_NAME\" allow_connections true"
+        else
+            sql postgres -c "alter database \"$DB_NAME\" rename to \"$STAGING_DB\""
+        fi
+        [[ $files -eq 1 ]] ||
+            die "the images could not be swapped in or put back; the database is as it was, and the images are in $APP.previous"
+        die "the images could not be swapped in; the site is as it was"
+    fi
+
+    # The backup taken just before holds what these hold.
+    if [[ $had_database == yes ]]; then
+        sql postgres -c "drop database \"$PREVIOUS_DB\" with (force)" || warn "could not drop $PREVIOUS_DB"
+    fi
+    rm -rf "$APP.previous" || warn "could not remove $APP.previous"
+}
+
+# Moves what is inside each folder of $1 to the same place under $2. The folders themselves stay:
+# a running app holds `storage/app/public` and `private` open, and would go on reading a renamed one.
+move_contents() (
+    shopt -s nullglob dotglob
+    for top in "$1"/*; do
+        name=${top##*/}
+        if [[ -d $top ]]; then
+            mkdir -p "$2/$name" || exit 1
+            for entry in "$top"/*; do
+                [[ ${entry##*/} == .gitignore ]] || mv "$entry" "$2/$name/" || exit 1
+            done
+        elif [[ $name != .gitignore ]]; then
+            mv "$top" "$2/" || exit 1
+        fi
+    done
+)
+
+# Returns 1 if the files are as they were, 2 if some could not be moved back.
+swap_files() {
+    mkdir -p "$APP" "$APP.previous" || return 1
+    if ! move_contents "$APP" "$APP.previous"; then
+        move_contents "$APP.previous" "$APP" || return 2
+        rm -rf "$APP.previous"
+        return 1
+    fi
+    if ! move_contents "$STAGING" "$APP"; then
+        move_contents "$APP" "$STAGING" && move_contents "$APP.previous" "$APP" || return 2
+        rm -rf "$APP.previous"
+        return 1
+    fi
+    rm -rf "$STAGING" || warn "could not remove $STAGING"
+}
+
+clean_up() {
+    local status=$?
+    set +e
+    if [[ ${CLOSED:-no} == yes ]]; then
+        sql postgres -c "alter database \"$DB_NAME\" allow_connections true"
+    fi
+    if [[ -n ${STAGING_DB:-} ]]; then
+        sql postgres -c "set client_min_messages = warning" -c "drop database if exists \"$STAGING_DB\" with (force)"
+        rm -rf "$STAGING"
+    fi
+    [[ -z ${WORK:-} ]] || rm -rf "$WORK"
+    unlock
+    exit "$status"
+}
+
+if [[ $# -eq 0 ]]; then
+    list
+    exit
+fi
+
+connect
+trap clean_up EXIT
+open_backup_folder
+
+# A name from the list, or a path to a backup elsewhere, such as in the second folder.
+if [[ $1 == */* ]]; then
+    SOURCE=$(cd "$1" 2>/dev/null && pwd -P) || die "there is no backup at $1"
+else
+    SOURCE=$BACKUPS/$1
+fi
+[[ -f $SOURCE/checksums ]] || die "there is no backup at $SOURCE; run scripts/restore to list them"
+STORE=$(dirname "$SOURCE")/files
+
+APP=$(storage_dir)
+[[ ! -e $APP.previous ]] ||
+    die "$APP.previous holds files from an interrupted restore; move back what you need, then remove it"
+STAGING=$APP.restoring
+
+check_backup
+
+say "This replaces all content and images in the database \"$DB_NAME\" and in $APP"
+say "with the backup taken $(cat "$SOURCE/created"). The current state is backed up first."
+say "Stop editing the site until it finishes: later changes would be lost."
+printf 'Type yes to restore: '
+read -r answer || answer=''
+[[ $answer == yes ]] || die "not restored"
+
+had_database=no
+if database_exists "$DB_NAME"; then
+    had_database=yes
+    # Not pruned here, which could remove the very backup being restored.
+    make_backup
+    say "Current state backed up to $BACKUPS/$BACKUP_NAME"
+    second_copy keep
+fi
+
+WORK=$(mktemp -d)
+# Database names are cut at 63 characters.
+STAGING_DB=${DB_NAME:0:50}_restoring
+PREVIOUS_DB=${DB_NAME:0:50}_previous
+sql postgres -c "set client_min_messages = warning" -c "drop database if exists \"$STAGING_DB\" with (force)"
+sql postgres -c "create database \"$STAGING_DB\""
+docker exec -i "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$STAGING_DB" --no-owner --single-transaction --exit-on-error \
+    <"$SOURCE/database.dump" || die "the database could not be restored; nothing was changed"
+check_database
+stage_files
+swap "$had_database"
+
+say "Restored the backup taken $(cat "$SOURCE/created")."
+say "If Seymour's code is newer than that backup, run: cargo run -- migrate"

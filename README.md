@@ -40,6 +40,24 @@ This signs the editor out on every device.
 
 To stop the database, run `docker compose stop`. Your data stays in the named volume `seymour-postgres` and comes back with `docker compose up -d`. To wipe it, run `docker compose down -v`, which removes the container and the volume, then run the migrations again.
 
+## Backups
+
+```sh
+scripts/backup              # one dated backup of all content and images
+scripts/restore             # list the backups
+scripts/restore <name>      # put one back
+```
+
+`scripts/backup` can run while the site is running. It dumps the database inside the compose container and copies every file under `storage/app`. Each file is stored once and shared by every backup that uses it, so a new backup costs little more than the database. It keeps the newest 30 and removes files that none of them use.
+
+Backups go to `~/seymour-backups`, readable only by you. Set `BACKUP_DIR` in `.env` to use another folder outside the checkout. It must be empty or already hold Seymour backups. Set `BACKUP_COPY_DIR` to keep a second copy, for example on another drive. The folder has to exist: if it is missing, such as when the drive is unplugged, the backup still succeeds and warns, and the next one catches the copy up.
+
+`scripts/restore <name>` checks the backup, asks before it replaces anything, and backs up the current state first. It then restores into a new database, checks its row counts and images, and only then swaps it in. A damaged backup or a failure leaves the site as it was. To restore from the second copy, pass the path of a backup in it, such as `scripts/restore /mnt/drive/seymour/2026-01-31T18-00-00Z`.
+
+Stop editing while a restore runs, because later changes are lost. If the site is running, the first page it loads afterwards may show an error; reload it. If Seymour was updated after the backup was taken, run `cargo run -- migrate`. If a restore is killed part way, for example by a power cut, files it had moved aside stay in `storage/app.previous`; both scripts stop until that folder is dealt with.
+
+Not backed up: `.env` (including `APP_KEY`), logs and the code. Keep a copy of `.env` somewhere safe. Backups are not encrypted.
+
 ## Licence
 
 Seymour is licensed under the MIT License. See [LICENSE](LICENSE).
