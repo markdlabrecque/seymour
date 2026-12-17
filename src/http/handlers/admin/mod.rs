@@ -17,6 +17,7 @@ pub mod entry_publication;
 pub mod media;
 pub mod media_entries;
 pub mod page_preview;
+pub mod settings;
 
 /// Where editors land after signing in: the article list.
 #[laravel::auth::page(home)]
@@ -53,15 +54,19 @@ pub struct NavLink {
     pub href: String,
 }
 
-/// The admin navigation: one link per content type, then the media library.
+/// The admin navigation: one link per content type, then the media library and the settings.
 #[must_use]
 pub fn nav() -> Vec<NavLink> {
     let media = NavLink {
         label: "Media",
         href: "/admin/media".to_owned(),
     };
+    let settings = NavLink {
+        label: "Settings",
+        href: "/admin/settings".to_owned(),
+    };
 
-    vec![link::<Article>(), link::<Page>(), link::<Tag>(), media]
+    vec![link::<Article>(), link::<Page>(), link::<Tag>(), media, settings]
 }
 
 fn link<M: ContentType>() -> NavLink {

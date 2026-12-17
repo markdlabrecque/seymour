@@ -8,7 +8,7 @@ interface Props {
 }
 
 export default function SiteLayout({ children, fixedLinksOnly = false }: Props) {
-    const { siteNav, preview, editUrl } = usePage().props;
+    const { name, siteNav, preview, editUrl } = usePage().props;
 
     return (
         <div className="min-h-screen bg-white text-zinc-900">
@@ -23,9 +23,9 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
                 </aside>
             )}
             <header className="border-b border-zinc-200">
-                <nav className="mx-auto flex max-w-2xl items-center justify-between gap-6 px-4 py-4 sm:px-6">
-                    <Link href="/" className="font-semibold tracking-tight">
-                        Seymour
+                <nav className="mx-auto flex max-w-2xl min-w-0 items-center justify-between gap-6 px-4 py-4 sm:px-6">
+                    <Link href="/" className="min-w-0 font-semibold tracking-tight break-words">
+                        {name}
                     </Link>
                     <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm">
                         <Link href="/articles" className="text-zinc-600 hover:text-zinc-900">

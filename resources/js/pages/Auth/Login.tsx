@@ -1,4 +1,4 @@
-import { Form } from '@inertiajs/react';
+import { Form, usePage } from '@inertiajs/react';
 
 interface LoginForm {
     email: string;
@@ -9,10 +9,12 @@ const input =
     'mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base shadow-xs focus:border-zinc-900 focus:outline-2 focus:outline-zinc-900/20 aria-invalid:border-red-600';
 
 export default function Login() {
+    const { name } = usePage().props;
+
     return (
         <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 text-zinc-900">
             <main className="w-full max-w-sm">
-                <h1 className="text-center text-2xl font-semibold tracking-tight">Sign in to Seymour</h1>
+                <h1 className="text-center text-2xl font-semibold tracking-tight">Sign in to {name}</h1>
                 <Form<LoginForm>
                     action="/login"
                     method="post"

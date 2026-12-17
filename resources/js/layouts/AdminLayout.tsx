@@ -5,7 +5,7 @@ import { browserStorage, clearDrafts } from '@/components/admin/drafts';
 import { backupWarning } from '@/lib/backup';
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-    const { auth, status, adminNav, backup } = usePage().props;
+    const { name, auth, status, adminNav, backup } = usePage().props;
     const [beforeCommand, afterCommand] = backupWarning(backup)?.split('scripts/backup') ?? [];
 
     return (
@@ -15,9 +15,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     aria-label="Admin"
                     className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
                 >
-                    <div className="flex items-center gap-5">
-                        <Link href="/admin" className="font-semibold tracking-tight">
-                            Seymour admin
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1">
+                        <Link href="/admin" className="min-w-0 font-semibold tracking-tight break-words">
+                            {name} admin
                         </Link>
                         {adminNav?.map((link) => (
                             <Link
