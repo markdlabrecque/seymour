@@ -7,6 +7,7 @@ import SaveConflict from '@/components/admin/SaveConflict';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
+import { isSaveShortcut, useStickyInset } from '@/components/admin/stickyBars';
 import { seenIn, type Seen } from '@/components/admin/version';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
@@ -61,8 +62,24 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     const [restores, setRestores] = useState(0);
     const [notice, setNotice] = useState('');
     const formElement = useRef<HTMLFormElement>(null);
+    const submitButton = useRef<HTMLButtonElement>(null);
+    const saveBar = useRef<HTMLDivElement>(null);
 
     useUnsavedWarning(form.isDirty);
+    useStickyInset(saveBar, 'bottom');
+
+    // Capture phase, so the shortcut works from any field, whatever the field does with keys itself.
+    // It goes through the Save button's own path, so it never publishes.
+    useEffect(() => {
+        function onKeyDown(event: KeyboardEvent) {
+            if (!isSaveShortcut(event)) return;
+            event.preventDefault();
+            if (event.repeat || form.processing || outdated) return;
+            formElement.current?.requestSubmit(submitButton.current);
+        }
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [form.processing, outdated]);
 
     // The button that was pressed has gone, so the focus moves to the first field.
     useEffect(() => {
@@ -181,9 +198,15 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     onSaveAnyway={() => save(refusal.version)}
                 />
             )}
-            <div className="flex flex-wrap items-center gap-3">
+            <div
+                ref={saveBar}
+                className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white/95 py-3 backdrop-blur"
+            >
                 <button
+                    ref={submitButton}
                     type="submit"
+                    title="Save (Ctrl+S)"
+                    aria-keyshortcuts="Control+S Meta+S"
                     disabled={form.processing || outdated}
                     className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
                 >
