@@ -27,6 +27,15 @@ function paste(html: string) {
     return { body, droppedImages };
 }
 
+/** The stored body of an empty editor after `html` is pasted into it. */
+function pasteJson(html: string) {
+    const editor = new Editor({ element: document.createElement('div'), extensions: richTextExtensions });
+    editor.view.pasteHTML(cleanPastedHtml(html).html);
+    const body = storedJson(editor.getJSON()).content;
+    editor.destroy();
+    return body;
+}
+
 // As a spreadsheet puts a selection on the clipboard.
 const sheet = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">
 <style>td { border: 1px solid }</style></head><body>
@@ -80,6 +89,56 @@ describe('pasting into the body', () => {
             attrs: { mediaId: 7, caption: 'The kettle' },
         });
         editor.destroy();
+    });
+
+    // GH-103
+    it('keeps code from a page as one block, with its language and spacing', () => {
+        expect(pasteJson('<pre><code class="language-js">if (a) {\n    x("&lt;script&gt;");\n}</code></pre>')).toEqual([
+            {
+                type: 'codeBlock',
+                attrs: { language: 'js' },
+                content: [{ type: 'text', text: 'if (a) {\n    x("<script>");\n}' }],
+            },
+            { type: 'paragraph' },
+        ]);
+    });
+
+    it('keeps highlighted code broken with <br> as one block', () => {
+        const html =
+            '<pre class="highlight"><span class="k">let</span> a = 1;<br>  <span class="k">let</span> b;<br></pre>';
+
+        expect(pasteJson(html)).toEqual([
+            {
+                type: 'codeBlock',
+                attrs: { language: null },
+                content: [{ type: 'text', text: 'let a = 1;\n  let b;\n' }],
+            },
+            { type: 'paragraph' },
+        ]);
+    });
+
+    it('keeps inline code, strikethrough and dividers', () => {
+        expect(pasteJson('<p><code>ls</code> <s>old</s> <del>gone</del></p><hr><p>End</p>')).toEqual([
+            {
+                type: 'paragraph',
+                content: [
+                    { type: 'text', marks: [{ type: 'code' }], text: 'ls' },
+                    { type: 'text', text: ' ' },
+                    { type: 'text', marks: [{ type: 'strike' }], text: 'old' },
+                    { type: 'text', text: ' ' },
+                    { type: 'text', marks: [{ type: 'strike' }], text: 'gone' },
+                ],
+            },
+            { type: 'horizontalRule' },
+            { type: 'paragraph', content: [{ type: 'text', text: 'End' }] },
+        ]);
+    });
+
+    it('stores a language the body does not allow as none', () => {
+        expect(pasteJson('<pre><code class="language-c.cpp">x</code></pre>')).toEqual([
+            { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'x' }] },
+            { type: 'paragraph' },
+        ]);
     });
 
     it('counts the images it left out', () => {

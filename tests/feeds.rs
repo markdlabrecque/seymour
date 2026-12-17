@@ -198,3 +198,29 @@ async fn public_pages_link_the_feed_from_their_head_and_admin_pages_do_not(app: 
         .missing("alternate");
     Ok(())
 }
+
+// GH-103: the feed draws code, strikethrough and dividers, with a script in code left as text.
+#[laravel::test]
+async fn the_feed_draws_code_strikethrough_and_dividers(app: Application) -> laravel::Result<()> {
+    let body: RichText = serde_json::from_value(json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [
+            { "type": "text", "text": "ls", "marks": [{ "type": "code" }] },
+            { "type": "text", "text": "old", "marks": [{ "type": "strike" }] },
+        ] },
+        { "type": "horizontalRule" },
+        { "type": "codeBlock", "content": [{ "type": "text", "text": "<script>alert(1)</script>" }] },
+    ] }))?;
+    create!(Article::factory().published() { slug: "code", body }).await?;
+
+    let feed = app.get("/feed.xml").await.assert_ok().text();
+
+    assert!(
+        feed.contains(
+            "<content type=\"html\">&lt;p&gt;&lt;code&gt;ls&lt;/code&gt;&lt;s&gt;old&lt;/s&gt;&lt;/p&gt;&lt;hr&gt;\
+             &lt;pre&gt;&lt;code&gt;&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;&lt;/code&gt;&lt;/pre&gt;\
+             </content>"
+        ),
+        "{feed}"
+    );
+    Ok(())
+}

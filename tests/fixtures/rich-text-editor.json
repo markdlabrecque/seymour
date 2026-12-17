@@ -115,6 +115,80 @@
             ]
         },
         {
+            "type": "paragraph",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Run "
+                },
+                {
+                    "type": "text",
+                    "marks": [
+                        {
+                            "type": "code"
+                        }
+                    ],
+                    "text": "npm <run> & build"
+                },
+                {
+                    "type": "text",
+                    "text": ", not "
+                },
+                {
+                    "type": "text",
+                    "marks": [
+                        {
+                            "type": "strike"
+                        }
+                    ],
+                    "text": "make"
+                },
+                {
+                    "type": "text",
+                    "text": " or "
+                },
+                {
+                    "type": "text",
+                    "marks": [
+                        {
+                            "type": "bold"
+                        },
+                        {
+                            "type": "strike"
+                        }
+                    ],
+                    "text": "both"
+                }
+            ]
+        },
+        {
+            "type": "horizontalRule"
+        },
+        {
+            "type": "codeBlock",
+            "attrs": {
+                "language": "rust"
+            },
+            "content": [
+                {
+                    "type": "text",
+                    "text": "fn main() {\n    println!(\"<script>&</script>\");\n}"
+                }
+            ]
+        },
+        {
+            "type": "codeBlock",
+            "attrs": {
+                "language": null
+            },
+            "content": [
+                {
+                    "type": "text",
+                    "text": "  plain\n\ntext"
+                }
+            ]
+        },
+        {
             "type": "heading",
             "attrs": {
                 "level": 3

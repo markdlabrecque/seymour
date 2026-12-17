@@ -144,3 +144,28 @@ async fn page_links_keep_the_tag(app: Application) -> laravel::Result<()> {
         .equals("links.1.url", "/articles?tag=slow%20cooking&page=1");
     Ok(())
 }
+
+// GH-103: code is drawn as text, so a script in it never runs.
+#[laravel::test]
+async fn code_strikethrough_and_dividers_are_drawn_with_code_escaped(app: Application) -> laravel::Result<()> {
+    let body: RichText = serde_json::from_value(serde_json::json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [
+            { "type": "text", "text": "<b>", "marks": [{ "type": "code" }] },
+            { "type": "text", "text": "old", "marks": [{ "type": "strike" }] },
+        ] },
+        { "type": "horizontalRule" },
+        { "type": "codeBlock", "attrs": { "language": "html" }, "content": [
+            { "type": "text", "text": "<script>alert(1)</script>\n  done" },
+        ] },
+    ] }))?;
+    create!(Article::factory().published() { slug: "code", body }).await?;
+
+    app.get("/articles/code").await.assert_inertia().equals(
+        "bodyHtml",
+        concat!(
+            "<p><code>&lt;b&gt;</code><s>old</s></p><hr>",
+            "<pre><code class=\"language-html\">&lt;script&gt;alert(1)&lt;/script&gt;\n  done</code></pre>",
+        ),
+    );
+    Ok(())
+}

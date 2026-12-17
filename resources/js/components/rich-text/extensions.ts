@@ -83,11 +83,18 @@ export function moveBlock(
     return true;
 }
 
-/** The document as `RichText` stores it, which leaves out an image's empty caption. */
+/**
+ * The document as `RichText` stores it, which leaves out an image's empty caption and a code
+ * block's language that `CodeLanguage` would refuse, however it arrived.
+ */
 export function storedJson(node: JSONContent): JSONContent {
     const stored: JSONContent = { ...node };
     if (node.type === 'image' && node.attrs?.['caption'] == null) {
         stored.attrs = { mediaId: node.attrs?.['mediaId'] as unknown };
+    }
+    if (node.type === 'codeBlock') {
+        const language: unknown = node.attrs?.['language'];
+        stored.attrs = { language: typeof language === 'string' && isAllowedLanguage(language) ? language : null };
     }
     if (node.content) stored.content = node.content.map(storedJson);
     return stored;
@@ -101,10 +108,8 @@ export function storedJson(node: JSONContent): JSONContent {
 export const richTextExtensions: AnyExtension[] = [
     StarterKit.configure({
         heading: { levels: [2, 3] },
-        code: false,
-        codeBlock: false,
-        horizontalRule: false,
-        strike: false,
+        // Tab moves focus out of the editor, as it does elsewhere on the page.
+        codeBlock: { enableTabIndentation: false },
         underline: false,
         link: false,
         orderedList: false,
@@ -144,6 +149,11 @@ export const richTextExtensions: AnyExtension[] = [
     }),
     ImageNode,
 ];
+
+/** Mirrors `CodeLanguage` in src/support/rich_text.rs: 1 to 32 letters, digits, `+`, `#` or `-`. */
+export function isAllowedLanguage(language: string): boolean {
+    return /^[A-Za-z0-9+#-]{1,32}$/.test(language);
+}
 
 /** Mirrors `Href` in src/support/rich_text.rs: http(s), mailto or a path on this site. */
 export function isAllowedHref(href: string): boolean {

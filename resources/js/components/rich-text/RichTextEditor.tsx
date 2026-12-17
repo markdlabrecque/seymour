@@ -264,6 +264,8 @@ function Toolbar({
             bulletList: editor.isActive('bulletList'),
             orderedList: editor.isActive('orderedList'),
             blockquote: editor.isActive('blockquote'),
+            code: editor.isActive('code'),
+            codeBlock: editor.isActive('codeBlock'),
             link: editor.isActive('link'),
             href: (editor.getAttributes('link')['href'] as string | undefined) ?? '',
             empty: editor.state.selection.empty,
@@ -338,6 +340,26 @@ function Toolbar({
                     onClick={() => chain().toggleBlockquote().run()}
                 >
                     “ Quote
+                </ToolButton>
+                <Separator />
+                <ToolButton
+                    label="Code"
+                    shortcut="Control+E"
+                    active={state.code}
+                    onClick={() => chain().toggleCode().run()}
+                >
+                    <span className="font-mono">{'</>'}</span>
+                </ToolButton>
+                <ToolButton
+                    label="Code block"
+                    shortcut="Control+Alt+C"
+                    active={state.codeBlock}
+                    onClick={() => chain().toggleCodeBlock().run()}
+                >
+                    <span className="font-mono">{'{ }'}</span> Code
+                </ToolButton>
+                <ToolButton label="Divider" active={false} onClick={() => chain().setHorizontalRule().run()}>
+                    — Divider
                 </ToolButton>
                 <Separator />
                 <ToolButton

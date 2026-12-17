@@ -102,6 +102,9 @@ async fn a_body_the_types_do_not_allow_is_rejected(app: Application) -> laravel:
             { "type": "text", "text": "x", "marks": [{ "type": "link", "attrs": { "href": "javascript:alert(1)" } }] },
         ] }] }),
         json!("<p>Hello</p>"),
+        json!({ "type": "doc", "content": [
+            { "type": "codeBlock", "attrs": { "language": "rust", "theme": "dark" }, "content": [{ "type": "text", "text": "x" }] },
+        ] }),
     ];
 
     for body in rejected {
@@ -446,5 +449,38 @@ async fn the_index_filters_by_status_and_keeps_it_across_pages(app: Application)
         .assert_inertia()
         .has_count("entries", 2)
         .equals("statusFilter", json!(null));
+    Ok(())
+}
+
+// GH-103: code, strikethrough and dividers are saved and open again as they were written.
+#[laravel::test]
+async fn code_strikethrough_and_dividers_open_again_as_saved(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let body = json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [
+            { "type": "text", "text": "Run " },
+            { "type": "text", "text": "make", "marks": [{ "type": "code" }] },
+            { "type": "text", "text": " not this", "marks": [{ "type": "strike" }] },
+        ] },
+        { "type": "horizontalRule" },
+        { "type": "codeBlock", "attrs": { "language": "sh" }, "content": [{ "type": "text", "text": "  a\n\nb" }] },
+        { "type": "codeBlock", "attrs": { "language": null } },
+    ] });
+
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(json!({ "title": "Code", "slug": "code", "body": body }))
+        .await
+        .assert_redirect();
+    let article = Article::query()
+        .filter(Article::slug.eq("code"))
+        .first_or_fail()
+        .await?;
+
+    app.get(format!("/admin/articles/{}/edit", article.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("entry.values.body", body);
     Ok(())
 }
