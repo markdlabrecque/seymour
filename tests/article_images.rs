@@ -190,3 +190,23 @@ async fn several_articles_images_load_in_one_query(_app: Application) -> laravel
     assert_eq!(queries.len(), 1, "{queries:#?}");
     Ok(())
 }
+
+/// Issue #85: the uploaded file's name helps editors find it, and stays in the admin.
+#[laravel::test]
+async fn the_uploaded_file_name_never_reaches_public_pages(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let image = create!(Media::factory() {
+        alt: "Evening sky",
+        original_name: Some("IMG_private-holiday-4417.jpg".to_owned()),
+    })
+    .await?;
+    create!(Article::factory().published() { slug: "with-image", image_id: Some(image.id) }).await?;
+
+    for path in ["/articles/with-image", "/articles", "/"] {
+        let response = app.get(path).await;
+        response.assert_ok();
+        response.assert_dont_see("private-holiday-4417");
+        response.assert_dont_see("originalName");
+    }
+    Ok(())
+}

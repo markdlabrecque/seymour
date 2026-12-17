@@ -66,7 +66,8 @@ With M9 (a), media gets a resource of its own, under `admin/media`. It follows t
 
 | Route | Handler | Purpose |
 | --- | --- | --- |
-| `GET /admin/media` | `index` | The library, as JSON for the picker and as a page |
+| `GET /admin/media` | `index` | One page of the library, as JSON for the picker and as a page |
+| `GET /admin/media/{id}` | `show` | One media file as JSON, for a picker that shows the image already chosen |
 | `POST /admin/media` | `store` | Multipart upload: file and alt text. Returns the new media as JSON with 201 |
 | `PATCH /admin/media/{id}` | `update` | Change the alt text only |
 | `DELETE /admin/media/{id}` | `destroy` | Delete under M7 (section 9) |
@@ -87,7 +88,9 @@ The picker and the field widget post to this route with `fetch`, and read the JS
 - The image crate is `image`, with only its BMP, GIF, JPEG, PNG and WebP formats. Phase P3 uses the same crate.
 - Width and height are the displayed size: a photograph whose EXIF orientation turns it a quarter has them swapped. Phase P3 has to apply the same orientation when it resizes. WebP is the exception: browsers ignore its EXIF orientation, so it is measured, stored and copied unturned (GH-46).
 - A decorative image keeps no alt text: the upload and `PATCH` store `null`.
-- `index` returns the whole library, newest first, without pages. It answers JSON to a request that asks for JSON, and the Media page to any other.
+- `index` returns 24 media per page, newest first (`created_at`, then `id`). `?q=` finds alt text and the uploaded file's name, ignoring capitals, with `%` and `_` matching themselves. `?filter=no-alt` lists media with no alt text, or blank alt text, that is not decorative. A blank or unknown `q` or `filter` is dropped. It answers JSON (`{ media, currentPage, lastPage }`) to a request that asks for JSON, and the Media page (`media`, `links`, `q`, `filter`) to any other (GH-85).
+- Each item carries `previewUrl`, the smallest copy, or the original while there are none, and `previewSrcset`, the copies alone. The original is left out of the `srcset` so that a list never loads it while a copy exists. `url` stays the original.
+- `show` returns one item in the same shape.
 - `PATCH` returns the updated media as JSON. A field it leaves out keeps its value.
 - Step 6 (phase P3) queues the job after the row is committed. If queueing fails, the upload still succeeds and the failure is logged.
 - The stored file carries no metadata (`src/support/image_metadata.rs`), because the `public` disk serves it to anyone with its URL, and a phone writes where a photograph was taken into it. JPEG, PNG, WebP and GIF files keep only the parts that change how the image is shown: the pixels, the colour profile, transparency, animation and, in PNG, the pixel density. EXIF, XMP, IPTC, comments and text chunks go, and so does any part not on that list. BMP has no metadata.
@@ -105,10 +108,12 @@ Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_ur
 | `file` | `required`, `image`, `max_kilobytes(n)` | `n` follows M2. `image` checks contents, so a renamed text file fails. SVG fails and is excluded by design. |
 | `alt` | Optional under M5 (b), trimmed, `max_length(500)`. A `decorative` flag may be set instead of text, and the public value's `alt` is then empty. | 500 is a proposed limit, not an owner decision. |
 | Pixel count | Reject when width times height is above a proposed 40 million pixels | This guards against a small file that decodes to a very large image. The limit is proposed, not an owner decision. |
-| Name | Never used for the path or the stored name | The docs warn that the client name is untrusted. |
+| Name | Never used for the path or the stored name. Its base name (the text after the last `/` or `\`, trimmed, at most 255 characters) is kept in `original_name`, for searching the library (GH-85). Media uploaded before has none. | The docs warn that the client name is untrusted. |
 | Extension | Taken from `extension()` | Only trusted after `image` passes. |
 
-The public value never includes the client name.
+The public value never includes the client name: `original_name` is shown only in the admin, on the Media page and in the picker.
+
+An upload that fails the `image` rule, a HEIC or HEIF photograph among them, is told "The file must be a JPEG, PNG, GIF, WebP or BMP image." A file damaged past reading gets the same message.
 
 ## 7. Image variants
 
@@ -190,7 +195,7 @@ Media is not a content type. It is a library with its own resource, as section 5
 As built (phase P4):
 
 - The field type is `MediaField`, and Article has one, the optional Image. Pages have none.
-- The picker reads the whole library from `GET /admin/media`, which needs no new route or lazy prop. The edit form reads it too when the article has an image, to show it.
+- The picker reads one page of the library from `GET /admin/media` only once it is opened, and searches and pages it there. The image already chosen comes from `GET /admin/media/{id}`, read once, so the edit form never reads the library to show it, and the choice stays shown while the pages change (GH-85).
 - `public_value` is `null`. The public handler reads the media row with `public_images` (section 8).
 - The widget and the Media page share the upload fields (`resources/js/components/admin/MediaUpload.tsx`).
 

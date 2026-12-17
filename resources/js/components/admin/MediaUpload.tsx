@@ -7,13 +7,20 @@ import { inputClass } from '@/components/fields/types';
 /** A library file, as `GET` and `POST /admin/media` send it. */
 export interface MediaItem {
     id: number;
+    /** The original file. */
     url: string;
+    /** The smallest copy, or the original while there are no copies. */
+    previewUrl: string;
+    /** The copies with their widths, without the original. `null` while there are none. */
+    previewSrcset: string | null;
     mime: string;
     sizeBytes: number;
     width: number;
     height: number;
     alt: string | null;
     decorative: boolean;
+    /** The name of the uploaded file. `null` for images uploaded before it was kept. */
+    originalName: string | null;
 }
 
 export const primaryButton =
@@ -90,7 +97,7 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1.5 file:font-medium hover:file:bg-zinc-100"
                 />
                 <p id={`${fileId}-hint`} className="mt-1 text-sm text-zinc-500">
-                    JPEG, PNG, GIF, WebP or BMP, up to 10 MB.
+                    JPEG, PNG, GIF, WebP or BMP, up to 10 MB. HEIC isn’t supported; export it as JPEG.
                 </p>
                 <FieldError name={fileId} error={fileError} />
             </div>
@@ -164,5 +171,29 @@ export function AltFields({ id, alt, decorative, onAlt, onDecorative, error }: A
                 Decorative (screen readers skip it)
             </label>
         </div>
+    );
+}
+
+interface MediaPreviewProps {
+    item: MediaItem;
+    /** How wide the image is drawn, for the browser to pick a copy. */
+    sizes: string;
+    className?: string;
+}
+
+/** The image as one of its small copies, so that a list of them never loads the originals. */
+export function MediaPreview({ item, sizes, className }: MediaPreviewProps) {
+    return (
+        <img
+            src={item.previewUrl}
+            srcSet={item.previewSrcset ?? undefined}
+            sizes={item.previewSrcset ? sizes : undefined}
+            alt={mediaDescription(item)}
+            width={item.width}
+            height={item.height}
+            loading="lazy"
+            decoding="async"
+            className={className}
+        />
     );
 }

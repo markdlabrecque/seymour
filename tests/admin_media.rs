@@ -30,6 +30,9 @@ const OVER_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-8000x5001.png";
 /// 400x225 pixels as a WebP whose EXIF orientation asks for a quarter turn, which browsers ignore.
 const WEBP_ON_ITS_SIDE: &str = "tests/fixtures/phone-gps-turned-400x225.webp";
 
+/// What an upload that isn't a JPEG, PNG, GIF, WebP or BMP is told.
+const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP or BMP image.";
+
 fn sky() -> laravel::Result<Vec<u8>> {
     Ok(fs::read(SKY)?)
 }
@@ -67,6 +70,9 @@ async fn guests_cannot_reach_the_media_library(app: Application) -> laravel::Res
         .attach("file", Attachment::from_path(SKY))
         .await
         .assert_unauthorized();
+    app.get(format!("/admin/media/{}", media.id))
+        .await
+        .assert_redirect_to("/login");
     app.patch(format!("/admin/media/{}", media.id))
         .json(json!({ "alt": "Changed" }))
         .await
@@ -287,7 +293,7 @@ async fn files_that_are_not_images_are_refused(app: Application) -> laravel::Res
     for file in files {
         upload(&app, file, &[])
             .await?
-            .assert_invalid_messages(&[("file", "The file field must be an image.")]);
+            .assert_invalid_messages(&[("file", NOT_AN_IMAGE)]);
     }
 
     assert_nothing_was_stored(&app).await
@@ -376,9 +382,11 @@ async fn the_library_lists_newest_first_as_a_page_and_as_json(app: Application) 
         .header("Accept", "application/json")
         .await
         .assert_ok()
-        .assert_json_path("0.id", newer.id)
-        .assert_json_path("1.id", older.id)
-        .assert_json_path_where("0.url", |url: String| url.ends_with("/storage/media/newer.jpg"));
+        .assert_json_path("media.0.id", newer.id)
+        .assert_json_path("media.1.id", older.id)
+        .assert_json_path("currentPage", 1)
+        .assert_json_path("lastPage", 1)
+        .assert_json_path_where("media.0.url", |url: String| url.ends_with("/storage/media/newer.jpg"));
     Ok(())
 }
 
@@ -424,4 +432,230 @@ async fn editors_change_alt_text_and_the_decorative_flag(app: Application) -> la
     change(json!({ "alt": null })).await.assert_ok();
     assert_eq!(stored().await?, (None, false));
     Ok(())
+}
+
+/// The ids on a page of the library as a picker reads it, with the number of its last page.
+async fn library_page(app: &Application, user: &User, query: &str) -> (Vec<u64>, u64) {
+    let json = app
+        .get(format!("/admin/media?{query}"))
+        .acting_as(user)
+        .header("Accept", "application/json")
+        .await
+        .assert_ok()
+        .json();
+    let ids = json["media"].as_array().map_or_else(Vec::new, |items| {
+        items.iter().filter_map(|item| item["id"].as_u64()).collect()
+    });
+
+    (ids, json["lastPage"].as_u64().unwrap_or_default())
+}
+
+/// Issue #85: the library comes 24 at a time, so the picker never loads every original.
+#[laravel::test]
+async fn sixty_one_images_make_three_pages_with_each_once_newest_first(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let user = User::factory().create().await?;
+    let mut created = Vec::new();
+    // Ages out of step with the ids, so that only the upload time can give the order.
+    for step in 0..61_i64 {
+        let minutes_ago = step * 7 % 61;
+        let media = create!(Media::factory() { created_at: laravel::now() - minutes_ago.minutes() }).await?;
+        created.push((minutes_ago, media.id));
+    }
+    created.sort_unstable();
+    let newest_first: Vec<u64> = created.into_iter().map(|(_, id)| id).collect();
+
+    let mut seen = Vec::new();
+    for (page, count) in [(1, 24), (2, 24), (3, 13)] {
+        let (ids, last_page) = library_page(&app, &user, &format!("page={page}")).await;
+        assert_eq!(ids.len(), count, "page {page}");
+        assert_eq!(last_page, 3);
+        seen.extend(ids);
+
+        app.get(format!("/admin/media?page={page}"))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .component("Admin/Media/Index")
+            .has_count("media", count)
+            .has_count("links", 5);
+    }
+    assert_eq!(seen, newest_first);
+    Ok(())
+}
+
+/// Issue #85: the library shows the smallest copy, and never offers the original beside copies.
+#[laravel::test]
+async fn the_library_previews_the_smallest_copy(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let user = User::factory().create().await?;
+    let without = create!(Media::factory() { path: "media/plain.jpg" }).await?;
+    let with = create!(Media::factory() {
+        path: "media/sky.jpg",
+        variants: db::Json(
+            [(1600, "media/sky-1600.jpg"), (320, "media/sky-320.jpg"), (800, "media/sky-800.jpg")]
+                .map(|(width, path)| (width, path.to_owned()))
+                .into(),
+        ),
+    })
+    .await?;
+
+    for (url, item) in [
+        ("/admin/media".to_owned(), "media.0"),
+        (format!("/admin/media/{}", with.id), ""),
+    ] {
+        let json = app
+            .get(url)
+            .acting_as(&user)
+            .header("Accept", "application/json")
+            .await
+            .assert_ok()
+            .json();
+        let item = if item.is_empty() { &json } else { &json["media"][0] };
+        assert_eq!(item["id"], with.id);
+        let preview = item["previewUrl"].as_str().unwrap_or_default();
+        assert!(preview.ends_with("/storage/media/sky-320.jpg"), "{preview}");
+        assert!(
+            item["url"]
+                .as_str()
+                .unwrap_or_default()
+                .ends_with("/storage/media/sky.jpg")
+        );
+        let srcset = item["previewSrcset"].as_str().unwrap_or_default();
+        assert!(srcset.contains("sky-320.jpg 320w"), "{srcset}");
+        assert!(srcset.contains("sky-800.jpg 800w"), "{srcset}");
+        assert!(srcset.contains("sky-1600.jpg 1600w"), "{srcset}");
+        assert!(!srcset.contains("/media/sky.jpg"), "{srcset}");
+    }
+
+    app.get(format!("/admin/media/{}", without.id))
+        .acting_as(&user)
+        .header("Accept", "application/json")
+        .await
+        .assert_ok()
+        .assert_json_path("id", without.id)
+        .assert_json_path("previewSrcset", Value::Null)
+        .assert_json_path("originalName", Value::Null)
+        .assert_json_path_where("previewUrl", |url: String| url.ends_with("/storage/media/plain.jpg"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn showing_media_that_does_not_exist_is_not_found(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/admin/media/999999")
+        .acting_as(&user)
+        .header("Accept", "application/json")
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
+/// Issue #85: `q` finds alt text and file names, ignoring capitals, and `%` and `_` match themselves.
+#[laravel::test]
+async fn the_library_searches_alt_text_and_file_names(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let user = User::factory().create().await?;
+    let by_alt = create!(Media::factory() { alt: "Boats in the Harbour" }).await?;
+    let by_name = create!(Media::factory() {
+        alt: "Gulls",
+        original_name: Some("HARBOUR-dawn.jpg".to_owned()),
+    })
+    .await?;
+    let percent = create!(Media::factory() { alt: "Sale at 50% off" }).await?;
+    let underscore = create!(Media::factory() {
+        alt: "Plain",
+        original_name: Some("IMG_2041.jpg".to_owned()),
+    })
+    .await?;
+    create!(Media::factory() { alt: "Mountains", original_name: Some("peak.jpg".to_owned()) }).await?;
+
+    assert_eq!(library_page(&app, &user, "q=harbour").await.0, [by_name.id, by_alt.id]);
+    assert_eq!(library_page(&app, &user, "q=%25").await.0, [percent.id]);
+    assert_eq!(library_page(&app, &user, "q=_").await.0, [underscore.id]);
+    assert_eq!(library_page(&app, &user, "q=%20%20").await.0.len(), 5);
+
+    app.get("/admin/media?q=%20Harbour%20")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("q", "Harbour")
+        .equals("filter", Value::Null)
+        .has_count("media", 2)
+        .equals("media.0.originalName", "HARBOUR-dawn.jpg");
+    // A search too long to be one is dropped, as a stale link's would be.
+    assert_eq!(
+        library_page(&app, &user, &format!("q={}", "a".repeat(256)))
+            .await
+            .0
+            .len(),
+        5
+    );
+    Ok(())
+}
+
+/// Issue #85: the filter lists the images still waiting for alt text.
+#[laravel::test]
+async fn the_library_lists_images_that_need_alt_text(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let user = User::factory().create().await?;
+    let missing = create!(Media::factory() { alt: None::<String> }).await?;
+    let blank = create!(Media::factory() { alt: "" }).await?;
+    create!(Media::factory() { alt: None::<String>, decorative: true }).await?;
+    create!(Media::factory() { alt: "Described" }).await?;
+
+    assert_eq!(
+        library_page(&app, &user, "filter=no-alt").await.0,
+        [blank.id, missing.id]
+    );
+    app.get("/admin/media?filter=no-alt")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("filter", "no-alt")
+        .has_count("media", 2);
+    assert_eq!(library_page(&app, &user, "filter=other").await.0.len(), 4);
+    Ok(())
+}
+
+/// Issue #85: the name the browser sent is kept to search by, without any folders it named.
+#[laravel::test]
+async fn an_upload_keeps_the_base_name_of_its_file(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+
+    for (sent, kept) in [
+        ("Holiday Photo.PNG", Some("Holiday Photo.PNG")),
+        ("C:\\Users\\sam\\Pictures\\harbour.png", Some("harbour.png")),
+        ("../../etc/sky.png", Some("sky.png")),
+        ("folder/  ", None),
+    ] {
+        let response = upload(&app, Attachment::from_data(sky()?, sent), &[]).await?;
+
+        response.assert_created().assert_json_path("originalName", kept);
+        let media = Media::query().order_by(Media::id.desc()).first_or_fail().await?;
+        assert_eq!(media.original_name.as_deref(), kept, "{sent}");
+        assert!(
+            !media.path.contains("harbour") && !media.path.contains("Holiday"),
+            "{}",
+            media.path
+        );
+    }
+    Ok(())
+}
+
+/// Issue #85: an iPhone's HEIC photo is refused with the formats that work.
+#[laravel::test]
+async fn a_heic_photo_is_refused_with_the_formats_that_work(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
+    heic.resize(4096, 0);
+
+    for (name, mime) in [("IMG_0001.HEIC", "image/heic"), ("IMG_0002.jpg", "image/jpeg")] {
+        upload(&app, Attachment::from_data(heic.clone(), name).mime(mime), &[])
+            .await?
+            .assert_invalid_messages(&[("file", NOT_AN_IMAGE)]);
+    }
+
+    assert_nothing_was_stored(&app).await
 }
