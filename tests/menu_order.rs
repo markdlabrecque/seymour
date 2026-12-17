@@ -121,12 +121,16 @@ async fn a_page_shown_again_goes_last(app: Application) -> laravel::Result<()> {
     let form = |show_in_nav: bool| json!({ "title": "Alpha", "slug": "alpha", "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Words." }] }] }, "show_in_nav": show_in_nav });
     let edit = format!("/admin/pages/{}", pages[0].id);
 
-    for show_in_nav in [false, true] {
+    for (save, show_in_nav) in [true, false, true].into_iter().enumerate() {
         app.put(&edit)
             .acting_as(&user)
             .json(opened_now::<Page>(pages[0].id, form(show_in_nav)).await?)
             .await
             .assert_redirect();
+        // The first save leaves the tick alone, so the page keeps its place.
+        if save == 0 {
+            assert_eq!(site_nav(&app).await, ["Alpha", "Bravo"]);
+        }
     }
     menu_pages(&["Charlie"]).await?;
 
