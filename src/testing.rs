@@ -17,6 +17,7 @@ pub fn configure() -> ApplicationBuilder {
             ("APP_ENV", "testing"),
             ("APP_NAME", "Seymour"),
             ("APP_DEBUG", "true"),
+            ("APP_URL", "http://localhost"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
