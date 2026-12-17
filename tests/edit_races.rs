@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 mod support;
 
 use app::models::{Article, Page, User};
+use laravel::db;
 use laravel::model::create;
+use laravel::task;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use support::{CHECKOUT, database_container, database_name, database_url, drop_database, psql};
@@ -42,18 +44,8 @@ impl Scratch {
         Ok(scratch)
     }
 
-    /// Not `app::testing`, which runs a test inside one transaction that no rival could see into.
     fn app(&self) -> Application {
-        app::configure()
-            .for_testing(CHECKOUT)
-            .with_envs([
-                ("APP_ENV", "testing"),
-                ("BCRYPT_ROUNDS", "4"),
-                ("CACHE_STORE", "memory"),
-                ("SESSION_DRIVER", "memory"),
-            ])
-            .with_env("DATABASE_URL", database_url(&self.database))
-            .create()
+        app_on(&self.database)
     }
 
     /// Makes `change` on a connection of its own, and commits it once another connection is
@@ -93,6 +85,20 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         drop_database(&self.database);
     }
+}
+
+/// Not `app::testing`, which runs a test inside one transaction that no rival could see into.
+fn app_on(database: &str) -> Application {
+    app::configure()
+        .for_testing(CHECKOUT)
+        .with_envs([
+            ("APP_ENV", "testing"),
+            ("BCRYPT_ROUNDS", "4"),
+            ("CACHE_STORE", "memory"),
+            ("SESSION_DRIVER", "memory"),
+        ])
+        .with_env("DATABASE_URL", database_url(database))
+        .create()
 }
 
 fn waited_for(rival: JoinHandle<bool>) -> bool {
@@ -202,39 +208,98 @@ async fn a_save_waits_for_one_in_progress_and_is_then_refused(_app: Application)
 }
 
 // Issue #108: a move that waited for another must swap with the page's neighbour as it is now.
+// The rival holds its change through the app's own connection, so this one needs no docker.
 #[laravel::test]
 async fn two_menu_moves_at_once_leave_one_clear_order(_app: Application) -> laravel::Result<()> {
-    let scratch = Scratch::create("menu")?;
-    let app = scratch.app();
-    app.scope(async || {
+    let database = database_name("seymour_er", "menu");
+    let drop_database = format!("drop database if exists {database} with (force)");
+    on_server(&drop_database).await?;
+    on_server(&format!("create database {database}")).await?;
+    let migrated = Command::new(env!("CARGO_BIN_EXE_seymour"))
+        .arg("migrate")
+        .current_dir(CHECKOUT)
+        .env("APP_ENV", "local")
+        .env("DATABASE_URL", database_url(&database))
+        .output()?;
+    assert!(
+        migrated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&migrated.stderr)
+    );
+
+    let app = app_on(&database);
+    let order = app.scope(async || {
         let user = User::factory().create().await?;
         let mut pages = Vec::new();
         for slug in ["alpha", "bravo", "charlie"] {
             pages.push(create!(Page::factory() { title: slug, slug, show_in_nav: true }).await?);
         }
         let (bravo, charlie) = (&pages[1], &pages[2]);
-        let rival = scratch.rival(&format!(
-            "update pages set nav_position = case id when {} then {} else {} end where id in ({0}, {3})",
-            charlie.id, bravo.nav_position, charlie.nav_position, bravo.id
-        ))?;
+        let mut rival = db::begin().await?;
+        db::query!(
+            rival,
+            "UPDATE pages SET nav_position = CASE id WHEN {charlie.id} THEN {bravo.nav_position} \
+             ELSE {charlie.nav_position} END WHERE id IN ({charlie.id}, {bravo.id})"
+        )
+        .update()
+        .await?;
 
-        app.put(format!("/admin/pages/menu/{}", bravo.id))
-            .acting_as(&user)
-            .json(json!({ "direction": "up" }))
-            .await
-            .assert_redirect_to("/admin/pages/menu");
-
-        assert!(waited_for(rival), "the move never waited for the rival's");
-        let order: Vec<String> = Page::in_menu().get().await?.into_iter().map(|page| page.slug).collect();
-        assert!(
-            [["alpha", "bravo", "charlie"], ["bravo", "charlie", "alpha"]].contains(&[
-                order[0].as_str(),
-                order[1].as_str(),
-                order[2].as_str()
-            ]),
-            "{order:?}"
+        let commit_once_waited_on = async move {
+            let give_up = Instant::now() + Duration::from_secs(20);
+            let mut seen = false;
+            while !seen && Instant::now() < give_up {
+                let waiting = db::query!(
+                    "SELECT count(*) FROM pg_stat_activity \
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+                .scalar::<i64>()
+                .await?;
+                seen = waiting.unwrap_or_default() > 0;
+                task::sleep(Duration::from_millis(10)).await;
+            }
+            rival.commit().await?;
+            Ok::<_, laravel::Error>(seen)
+        };
+        let (moved, waited) = task::join!(
+            app.put(format!("/admin/pages/menu/{}", bravo.id))
+                .acting_as(&user)
+                .json(json!({ "direction": "up" })),
+            commit_once_waited_on
         );
-        Ok(())
-    })
-    .await
+        moved.assert_redirect_to("/admin/pages/menu");
+        assert!(waited?, "the move never waited for the rival's");
+
+        let order: Vec<String> = Page::in_menu().get().await?.into_iter().map(|page| page.slug).collect();
+        Ok(order)
+    });
+    let order: laravel::Result<Vec<String>> = order.await;
+    on_server(&drop_database).await?;
+
+    let order = order?;
+    assert!(
+        [["alpha", "bravo", "charlie"], ["bravo", "charlie", "alpha"]].contains(&[
+            order[0].as_str(),
+            order[1].as_str(),
+            order[2].as_str()
+        ]),
+        "{order:?}"
+    );
+    Ok(())
+}
+
+/// Runs `statement` on the server's `postgres` database, outside any test's transaction.
+async fn on_server(statement: &str) -> laravel::Result<()> {
+    let server = app::configure()
+        .for_testing(CHECKOUT)
+        .with_env("DATABASE_URL", database_url("postgres"))
+        .create();
+    server
+        .scope(async || {
+            db::default_connection()?
+                .query(db::AssertSqlSafe(statement.to_owned()))
+                .statement()
+                .await?;
+            Ok(())
+        })
+        .await
 }
