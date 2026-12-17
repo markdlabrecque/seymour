@@ -1,6 +1,13 @@
 import { useEffect } from 'react';
 
-import { AltFields, primaryButton, useMediaUpload, type MediaItem } from '@/components/admin/MediaUpload';
+import {
+    AltFields,
+    primaryButton,
+    tooLargeMessage,
+    useMediaUpload,
+    type MediaItem,
+} from '@/components/admin/MediaUpload';
+import { resizedNotice } from '@/components/admin/shrinkPhoto';
 import FieldError from '@/components/fields/FieldError';
 
 interface Props {
@@ -16,9 +23,9 @@ interface Props {
 
 /** Asks for the alt text of an image file pasted or dropped into the text, then uploads it to the library. */
 export default function PastedImageUpload({ id, libraryUrl, file, remaining, onUploaded, onCancel }: Props) {
-    const { form, outcome, upload } = useMediaUpload(libraryUrl, onUploaded, file);
-    const fileError =
-        form.errors.file ?? (outcome === 'too-large' ? 'The file is too large. The limit is 10 MB.' : undefined);
+    // Keyed per pasted file by the editor, so the hook prepares each file once.
+    const { form, outcome, upload, preparing, resized } = useMediaUpload(libraryUrl, onUploaded, file);
+    const fileError = form.errors.file ?? tooLargeMessage(outcome);
     const described = form.data.decorative || form.data.alt.trim() !== '';
 
     useEffect(() => {
@@ -53,6 +60,7 @@ export default function PastedImageUpload({ id, libraryUrl, file, remaining, onU
                 {remaining > 0 && ` (${remaining} more after this one)`}. Describe it, or mark it decorative.
             </p>
             <FieldError name={`${id}-file`} error={fileError} />
+            {resized && <p className="text-sm text-zinc-600">{resizedNotice(resized)}</p>}
             <AltFields
                 id={id}
                 alt={form.data.alt}
@@ -65,10 +73,10 @@ export default function PastedImageUpload({ id, libraryUrl, file, remaining, onU
                 <button
                     type="button"
                     onClick={submit}
-                    disabled={form.processing || !described}
+                    disabled={form.processing || preparing || !form.data.file || !described}
                     className={primaryButton}
                 >
-                    {form.processing ? 'Uploading…' : 'Upload and insert'}
+                    {preparing ? 'Preparing…' : form.processing ? 'Uploading…' : 'Upload and insert'}
                 </button>
                 <button
                     type="button"

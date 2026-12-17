@@ -29,6 +29,8 @@ Non-goals for this design: video and documents, cropping by editors, browser-to-
 | M9 | How the file arrives | (a) multipart POST to `admin/media`, stored by the server; (b) `temporary_upload_url`, sent straight to the bucket | (a) | (b) saves server bandwidth on large files, but the server checks nothing before the file lands, and it only pays off on S3 | Answered: (a), as proposed |
 | M10 | Where width and height come from | (a) read from the image when it is uploaded; (b) left empty, and the browser fills them in | (a) | (a) needs an image decoder crate. The same crate serves M3 | Answered: (a), as proposed |
 
+Before an upload, the browser makes a JPEG, PNG or WebP over 10 MB or 40 megapixels smaller, at most 4096 pixels on its longer side, upright and under its own name (GH-100). It is written as JPEG at quality 0.9, unless it has transparency, which keeps it PNG or WebP. If the result is still over 10 MB, the page says so and uploads nothing. Other files, an animated GIF among them, and pictures the browser cannot read are sent as they are. The server's 10 MB and 40 megapixel checks are unchanged, and the full-size original is not stored.
+
 The answers reach the build plan as follows. M1, M2, M5, M6, M9 and M10 shape the upload resource in phase P2. M3, M4 and M10 shape the variants in phase P3. M7 sets the foreign key in phase P4 and the deletion in phase P5.
 
 ## 3. What laravel-rust 0.3.0 provides

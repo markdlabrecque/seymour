@@ -1,6 +1,7 @@
 import { useHttp } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { resizedNotice, shrinkPhoto, type Prepared } from '@/components/admin/shrinkPhoto';
 import FieldError, { errorId } from '@/components/fields/FieldError';
 import { inputClass } from '@/components/fields/types';
 
@@ -32,22 +33,61 @@ export function mediaDescription(item: MediaItem) {
     return item.alt ?? (item.decorative ? 'Decorative image' : 'Image without alt text');
 }
 
+/** The error shown for a file that the server, or the browser after shrinking it, found too large. */
+export function tooLargeMessage(outcome: string | null) {
+    if (outcome === 'too-large') return 'The file is too large. The limit is 10 MB.';
+    if (outcome === 'still-too-large')
+        return 'The photo is still over 10 MB after making it smaller. The limit is 10 MB.';
+    return undefined;
+}
+
 /**
  * The state of one upload form, which posts to `url` and hands the stored file to `onUploaded`.
  * `file` starts it with a file already chosen, such as one pasted into body text.
+ * A chosen photo over the server's limits is made smaller first (`shrinkPhoto`).
  */
 export function useMediaUpload(url: string, onUploaded: (item: MediaItem) => void, file: File | null = null) {
     const form = useHttp<{ file: File | null; alt: string; decorative: boolean }, MediaItem>({
-        file,
+        file: null,
         alt: '',
         decorative: false,
     });
     // A file input can't be cleared through its value.
     const fileInput = useRef<HTMLInputElement>(null);
-    const [outcome, setOutcome] = useState<'uploaded' | 'too-large' | 'failed' | null>(null);
+    const [outcome, setOutcome] = useState<'uploaded' | 'too-large' | 'still-too-large' | 'failed' | null>(null);
+    const [preparing, setPreparing] = useState(false);
+    // Stays beside "Image uploaded." until another file is chosen.
+    const [resized, setResized] = useState<Prepared['resized']>(null);
+    // A file chosen while an earlier one is still being prepared wins.
+    const latest = useRef(0);
+
+    async function choose(chosen: File | null) {
+        const turn = ++latest.current;
+        form.setData('file', null);
+        form.clearErrors('file');
+        setOutcome(null);
+        setResized(null);
+        setPreparing(chosen !== null);
+        if (!chosen) return;
+
+        const prepared = await shrinkPhoto(chosen);
+        if (turn !== latest.current) return;
+        setPreparing(false);
+        if (prepared === 'too-large') {
+            setOutcome('still-too-large');
+        } else {
+            form.setData('file', prepared.file);
+            setResized(prepared.resized);
+        }
+    }
+
+    useEffect(() => {
+        if (file) void choose(file);
+        // oxlint-disable-next-line react-hooks/exhaustive-deps -- only the file the form starts with; later ones come through `choose`
+    }, []);
 
     function upload() {
-        if (form.processing || !form.data.file) return;
+        if (form.processing || preparing || !form.data.file) return;
         setOutcome(null);
 
         form.post(url, {
@@ -63,7 +103,7 @@ export function useMediaUpload(url: string, onUploaded: (item: MediaItem) => voi
         }).catch(() => {});
     }
 
-    return { form, fileInput, outcome, setOutcome, upload };
+    return { form, fileInput, outcome, setOutcome, upload, choose, preparing, resized };
 }
 
 interface UploadFieldsProps {
@@ -76,10 +116,9 @@ interface UploadFieldsProps {
 }
 
 export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsProps) {
-    const { form, fileInput, outcome, setOutcome, upload } = state;
+    const { form, fileInput, outcome, upload, choose, preparing, resized } = state;
     const fileId = `${id}-file`;
-    const fileError =
-        form.errors.file ?? (outcome === 'too-large' ? 'The file is too large. The limit is 10 MB.' : undefined);
+    const fileError = form.errors.file ?? tooLargeMessage(outcome);
 
     return (
         <>
@@ -92,17 +131,14 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     ref={fileInput}
                     type="file"
                     accept={uploadAccept()}
-                    onChange={(event) => {
-                        form.setData('file', event.target.files?.[0] ?? null);
-                        form.clearErrors('file');
-                        setOutcome(null);
-                    }}
+                    onChange={(event) => void choose(event.target.files?.[0] ?? null)}
                     aria-invalid={fileError ? true : undefined}
                     aria-describedby={[fileError ? errorId(fileId) : '', `${fileId}-hint`].join(' ').trim()}
                     className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1.5 file:font-medium hover:file:bg-zinc-100"
                 />
                 <p id={`${fileId}-hint`} className="mt-1 text-sm text-zinc-500">
-                    JPEG, PNG, GIF, WebP, BMP or HEIC, up to 10 MB. HEIC photos are saved as JPEG.
+                    JPEG, PNG, GIF, WebP, BMP or HEIC, up to 10 MB. Larger JPEG, PNG and WebP photos are made smaller
+                    before upload. HEIC photos are saved as JPEG.
                 </p>
                 <FieldError name={fileId} error={fileError} />
             </div>
@@ -118,12 +154,13 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                 <button
                     type={buttonType}
                     onClick={buttonType === 'button' ? upload : undefined}
-                    disabled={form.processing || !form.data.file}
+                    disabled={form.processing || preparing || !form.data.file}
                     className={primaryButton}
                 >
-                    {form.processing ? 'Uploading…' : 'Upload'}
+                    {preparing ? 'Preparing…' : form.processing ? 'Uploading…' : 'Upload'}
                 </button>
                 <output className="text-sm text-zinc-600">
+                    {resized && <span className="block">{resizedNotice(resized)}</span>}
                     {outcome === 'uploaded' && 'Image uploaded.'}
                     {outcome === 'failed' && (
                         <span className="text-red-700">The upload failed. Reload the page and try again.</span>
