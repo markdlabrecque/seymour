@@ -203,6 +203,13 @@ impl<M: HasImageTexts> LinkedField<M> for ImageTexts {
     fn uses_media(&self, media: u64) -> Option<Condition> {
         Some(M::with_row_image(media))
     }
+
+    fn names_media(&self, value: &Value, media: u64) -> bool {
+        let image = |row: &Value| row.get("image_id").and_then(Value::as_u64);
+        value
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| image(row) == Some(media)))
+    }
 }
 
 /// The rows of the entries with these keys, in the editors' order.

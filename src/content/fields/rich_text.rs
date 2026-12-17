@@ -112,6 +112,10 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
         Some(db::raw!(AssertSqlSafe(sql)).into())
     }
 
+    fn names_media(&self, value: &Value, media: u64) -> bool {
+        serde_json::from_value::<V>(value.clone()).is_ok_and(|body| body.media_ids().contains(&media))
+    }
+
     fn decode(&self, value: Value) -> Result<V, FieldError> {
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
     }

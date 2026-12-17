@@ -139,7 +139,7 @@ async fn deleting_media_empties_the_image_of_each_row_and_keeps_the_rest(app: Ap
         .header("Accept", "application/json")
         .await
         .assert_exact_json(json!([
-            { "label": "Page", "title": "Harbour", "editUrl": format!("/admin/pages/{}/edit", page.id) },
+            { "label": "Page", "title": "Harbour", "editUrl": format!("/admin/pages/{}/edit", page.id), "held": false },
         ]));
 
     app.delete(format!("/admin/media/{}", media.id))

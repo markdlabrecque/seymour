@@ -1,10 +1,11 @@
 use laravel::auth::Auth;
+use laravel::db;
 use laravel::inertia;
 use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::content::{ContentType, ContentTypeProps};
+use crate::content::{self, ContentType, ContentTypeProps, Fields};
 use crate::http::handlers::pages;
 use crate::models::{Article, Page, Tag, User};
 
@@ -27,10 +28,43 @@ pub async fn home(query: Query<entries::IndexQuery>) -> laravel::Result<inertia:
     entries::index::<Article>(query).await
 }
 
-/// What a preview adds to a public page: the bar's link back to the editor, and the public header's
-/// links, which `HandleInertiaRequests` leaves out of admin addresses.
-fn share_preview_props<M: ContentType>(entry: &M) -> laravel::Result<()> {
-    inertia::share("preview", json!({ "editUrl": edit_url(entry) }))?;
+/// Draws `entry`'s public page through `render`, with its held edits when it has them.
+///
+/// The held edits are saved as a publish would save them, in a transaction that is always rolled
+/// back: the page is drawn from the same queries visitors get, and nothing of the save is kept.
+async fn preview<M: ContentType, T>(
+    mut entry: M,
+    render: impl AsyncFnOnce(M) -> laravel::Result<T>,
+) -> laravel::Result<T> {
+    let overlay = Fields::<M>::with_held(&entry).await?;
+    if overlay.held.is_none() {
+        share_preview_props(&entry, false)?;
+        return render(entry).await;
+    }
+    share_preview_props(&entry, true)?;
+
+    let mut transaction = db::begin().await?;
+    let drawn = transaction
+        .scope(async |_| {
+            let seen = content::version(&entry).await?;
+            Fields::<M>::save(overlay.values, &mut entry, seen).await?;
+            render(entry).await
+        })
+        .await;
+    transaction.rollback().await?;
+    drawn
+}
+
+/// What a preview adds to a public page: the bar's link back to the editor and whether it shows
+/// held edits, and the public header's links, which `HandleInertiaRequests` leaves out of admin
+/// addresses.
+fn share_preview_props<M: ContentType>(entry: &M, held: bool) -> laravel::Result<()> {
+    let preview = if held {
+        json!({ "editUrl": edit_url(entry), "held": true })
+    } else {
+        json!({ "editUrl": edit_url(entry) })
+    };
+    inertia::share("preview", preview)?;
     inertia::share("siteNav", inertia::lazy(pages::site_nav))?;
     Ok(())
 }

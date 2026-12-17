@@ -93,6 +93,10 @@ impl<M: ContentType> Field<M> for MediaField<M> {
         *value = Value::Null;
         Ok(vec![self.label.to_lowercase()])
     }
+
+    fn names_media(&self, value: &Value, media: u64) -> bool {
+        value.as_u64() == Some(media)
+    }
 }
 
 /// Those of `ids` that the library no longer has.

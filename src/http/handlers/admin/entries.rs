@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::auth::Authenticated;
 use laravel::db;
@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use super::entry_held_edit;
 use crate::content::search::{self, Segment};
 use crate::content::{self, ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
-use crate::models::User;
+use crate::models::{HeldEdit, User};
 use crate::support::page_links;
 
 const PER_PAGE: u64 = 50;
@@ -53,6 +53,8 @@ struct Row {
     title: String,
     public_url: Option<String>,
     publication: Option<Publication>,
+    /// Whether the entry has edits waiting to be published.
+    held: bool,
     updated_at: Timestamp,
     /// The words around a search's match outside the title.
     extract: Option<Vec<Segment>>,
@@ -100,11 +102,21 @@ pub async fn index<M: ContentType + Model<Key = u64>>(Query(mut query): Query<In
 
     let content_type = ContentTypeProps::of::<M>();
     let page = found.paginate(PER_PAGE).await?;
+    let ids: Vec<u64> = page.items().iter().map(|entry| *M::META.key.get(entry)).collect();
+    let held: HashSet<u64> = if ids.is_empty() {
+        HashSet::new()
+    } else {
+        HeldEdit::query()
+            .filter(HeldEdit::entry_type.eq(table.to_owned()))
+            .filter(HeldEdit::entry_id.is_in(ids.clone()))
+            .get()
+            .await?
+            .into_iter()
+            .map(|held| held.entry_id)
+            .collect()
+    };
     let mut extracts = match &query.q {
-        Some(q) if M::SEARCHES_TEXT => {
-            let ids: Vec<u64> = page.items().iter().map(|entry| *M::META.key.get(entry)).collect();
-            search::extracts(table, &ids, q).await?
-        }
+        Some(q) if M::SEARCHES_TEXT => search::extracts(table, &ids, q).await?,
         _ => HashMap::new(),
     };
     let page = page
@@ -117,6 +129,7 @@ pub async fn index<M: ContentType + Model<Key = u64>>(Query(mut query): Query<In
             public_url: entry.public_url(),
             publication: entry.publication(),
             updated_at: entry.updated_at(),
+            held: held.contains(M::META.key.get(&entry)),
             extract: extracts.remove(M::META.key.get(&entry)),
         });
     let links = page_links(&page)?;

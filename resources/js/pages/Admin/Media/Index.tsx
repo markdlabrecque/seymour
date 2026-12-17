@@ -265,6 +265,8 @@ interface MediaEntry {
     label: string;
     title: string;
     editUrl: string;
+    /** Whether only the entry's held edits use the image. */
+    held: boolean;
 }
 
 /** A button that names the entries losing the image, then deletes it once confirmed. */
@@ -349,6 +351,7 @@ function DeleteImage({ item }: { item: MediaItem }) {
                                         <Link href={entry.editUrl} className="underline">
                                             {entry.title}
                                         </Link>
+                                        {entry.held && ' (only in edits not published)'}
                                     </li>
                                 ))}
                             </ul>
