@@ -1,8 +1,24 @@
 import inertia from '@inertiajs/vite';
+import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
-import { defineConfig, lazyPlugins } from 'vite-plus';
+import { defineConfig, lazyPlugins, type Plugin } from 'vite-plus';
+
+// The fonts' licence (OFL) asks for its text to travel with every copy of them.
+const fontLicences: Plugin = {
+    name: 'font-licences',
+    apply: 'build',
+    generateBundle() {
+        for (const font of ['instrument-sans', 'instrument-serif']) {
+            this.emitFile({
+                type: 'asset',
+                fileName: `licences/${font}.txt`,
+                source: readFileSync(new URL(`./node_modules/@fontsource/${font}/LICENSE`, import.meta.url), 'utf8'),
+            });
+        }
+    },
+};
 
 export default defineConfig({
     lint: {
@@ -38,6 +54,7 @@ export default defineConfig({
                   inertia(),
                   react(),
                   tailwindcss(),
+                  fontLicences,
               ],
     ),
     // The Laravel plugin, which tests run without, is what otherwise defines this.
