@@ -2,9 +2,11 @@ import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { browserStorage, clearDrafts } from '@/components/admin/drafts';
+import { backupWarning } from '@/lib/backup';
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-    const { auth, status, adminNav } = usePage().props;
+    const { auth, status, adminNav, backup } = usePage().props;
+    const [beforeCommand, afterCommand] = backupWarning(backup)?.split('scripts/backup') ?? [];
 
     return (
         <div className="min-h-screen bg-zinc-50 text-zinc-900">
@@ -52,6 +54,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 </nav>
             </header>
             <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+                {beforeCommand !== undefined && (
+                    <output className="mb-6 block rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+                        {beforeCommand}
+                        {afterCommand !== undefined && (
+                            <>
+                                <code className="font-mono">scripts/backup</code>
+                                {afterCommand}
+                            </>
+                        )}
+                    </output>
+                )}
                 {status && (
                     <output className="mb-6 block rounded-md border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-900">
                         {status}

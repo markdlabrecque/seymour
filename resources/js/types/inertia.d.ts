@@ -16,6 +16,12 @@ export interface SiteNavLink {
     href: string;
 }
 
+/** When `scripts/backup` last finished; `madeAt` is its UTC time, null when there is none or it could not be checked. */
+export interface BackupStatus {
+    state: 'recent' | 'old' | 'none' | 'unknown';
+    madeAt: string | null;
+}
+
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
@@ -32,6 +38,8 @@ declare module '@inertiajs/core' {
             preview?: { editUrl: string };
             /** The shown entry's edit form, only for signed-in editors on a public article or page. */
             editUrl?: string;
+            /** The newest finished backup, only on admin pages for signed-in editors. */
+            backup?: BackupStatus;
         };
     }
 }

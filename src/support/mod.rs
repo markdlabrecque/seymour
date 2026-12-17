@@ -1,3 +1,4 @@
+pub mod backups;
 pub mod heic;
 pub mod image_metadata;
 pub mod pagination;
