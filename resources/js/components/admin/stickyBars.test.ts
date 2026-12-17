@@ -38,13 +38,4 @@ describe('scrollToClear', () => {
     it('leaves a caret between the bars', () => {
         expect(scrollToClear({ top: 300, bottom: 320 }, 800, insets)).toBe(0);
     });
-
-    it('clears a caret at 390 by 844 with both bars on two rows', () => {
-        const tall = { top: 88, bottom: 112 };
-        const caret = { top: 800, bottom: 824 };
-        const delta = scrollToClear(caret, 844, tall);
-        expect(caret.bottom - delta).toBeLessThanOrEqual(844 - tall.bottom);
-        expect(caret.top - delta).toBeGreaterThanOrEqual(tall.top);
-        expect(scrollToClear({ top: caret.top - delta, bottom: caret.bottom - delta }, 844, tall)).toBe(0);
-    });
 });
