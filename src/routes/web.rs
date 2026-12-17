@@ -69,6 +69,10 @@ pub fn routes(route: &mut Router) {
             route.get("/articles/{article}/preview", admin::article_preview::show);
             route.get("/articles/tags", admin::article_tags::index);
 
+            route
+                .get("/pages/menu", admin::page_menu::index)
+                .with_head(Head::new().title("Menu"));
+            route.put("/pages/menu/{page}", admin::page_menu::update);
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);
             admin::entry_options::routes::<Page>(route);
