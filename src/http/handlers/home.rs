@@ -16,10 +16,11 @@ pub async fn show(auth: Auth<User>) -> laravel::Result<InertiaPage> {
         admin::share_edit_link(&auth, &page).await?;
         Some(pages::public_props(&page).await?)
     } else {
-        // Without a page of its own, the tab would show the framework's fallback, `APP_NAME`.
-        head::merge(Head::new().exact_title(site_name().await?));
         None
     };
+    // The home page is titled by the site alone. Without this the tab shows the framework's
+    // fallback, `APP_NAME`.
+    head::merge(Head::new().exact_title(site_name().await?));
     let articles = articles::newest(Article::published().limit(NEWEST)).await?;
 
     Ok(inertia::render("Home", props! { page, articles }))

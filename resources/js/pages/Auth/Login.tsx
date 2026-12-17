@@ -13,8 +13,8 @@ export default function Login() {
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 text-zinc-900">
-            <main className="w-full max-w-sm">
-                <h1 className="text-center text-2xl font-semibold tracking-tight">Sign in to {name}</h1>
+            <main className="w-full max-w-sm min-w-0">
+                <h1 className="text-center text-2xl font-semibold tracking-tight break-words">Sign in to {name}</h1>
                 <Form<LoginForm>
                     action="/login"
                     method="post"

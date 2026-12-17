@@ -1,6 +1,6 @@
 //! GH-110: editors set the site's name under Admin → Settings; until then it is `APP_NAME`.
 
-use app::models::{Article, SiteSettings, User};
+use app::models::{Article, Page, SiteSettings, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -73,6 +73,26 @@ async fn a_saved_name_shows_everywhere_as_typed(app: Application) -> laravel::Re
         feed.contains(&format!("<author><name>{NAME_XML}</name></author>")),
         "{feed}"
     );
+    Ok(())
+}
+
+// GH-110: the browser tab and the link preview show the saved name, on the home page too.
+#[laravel::test]
+async fn a_chosen_front_page_is_titled_by_the_saved_name(app: Application) -> laravel::Result<()> {
+    let user = editor().await?;
+    create!(Page::factory().published() { title: "Welcome", slug: "welcome", is_front_page: true }).await?;
+
+    app.put("/admin/settings")
+        .acting_as(&user)
+        .form([("name", NAME)])
+        .await
+        .assert_redirect_to("/admin/settings");
+
+    app.get("/")
+        .await
+        .assert_head()
+        .title(NAME)
+        .meta("og:title", NAME);
     Ok(())
 }
 
