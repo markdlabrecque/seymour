@@ -68,11 +68,22 @@ describe('linkTo', () => {
 
 describe('isLinkSearch', () => {
     it('searches titles but not addresses', () => {
-        for (const address of ['https://x', 'http://x', 'mailto:a@b', '/about', '//cdn', '', '  ']) {
+        // A scheme counts as an address even when unsafe, so Enter refuses it at once.
+        for (const address of [
+            'https://x',
+            'http://x',
+            'mailto:a@b',
+            'javascript:alert(1)',
+            '/about',
+            '//cdn',
+            '',
+            '  ',
+        ]) {
             expect(isLinkSearch(address)).toBe(false);
         }
         expect(isLinkSearch('garden')).toBe(true);
         expect(isLinkSearch(' Spring ')).toBe(true);
+        expect(isLinkSearch('Re: spring')).toBe(true);
     });
 });
 

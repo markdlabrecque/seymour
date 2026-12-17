@@ -16,7 +16,8 @@ export function linkTo(editor: Editor, href: string, title?: string) {
 /** Whether the link box's text is a title to search for rather than the start of an address. */
 export function isLinkSearch(value: string): boolean {
     const trimmed = value.trim();
-    return trimmed.length > 0 && !/^(https?:\/\/|mailto:|\/)/i.test(trimmed);
+    // A colon followed by a space is a title such as "Re: spring", not a scheme.
+    return trimmed.length > 0 && !/^(\/|[a-z][a-z0-9+.-]*:(?!\s))/i.test(trimmed);
 }
 
 /** Opens the link box on Ctrl+K or Cmd+K, instead of the browser's search. */
