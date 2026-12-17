@@ -76,7 +76,7 @@ The `store` flow:
 
 1. `Valid<StoreMedia>` checks the file and the alt text (section 6). Nothing is written before it passes.
 2. Read the width and height (M10 a).
-3. Write the upload to the `public` disk under a random name, without its metadata (see the list below). Its extension comes from `extension()`, after the `image` rule has passed.
+3. Write the upload to the `public` disk under a random name, without its metadata (see the list below); a HEIC or HEIF photograph is written as a JPEG (section 6.1). Its extension comes from the format its contents were read as.
 4. Insert the media row in a transaction.
 5. If the insert fails, `storage::delete` removes the stored file, so a failed request leaves no orphan.
 6. Queue the variants (section 7).
@@ -96,7 +96,7 @@ The picker and the field widget post to this route with `fetch`, and read the JS
 - The stored file carries no metadata (`src/support/image_metadata.rs`), because the `public` disk serves it to anyone with its URL, and a phone writes where a photograph was taken into it. JPEG, PNG, WebP and GIF files keep only the parts that change how the image is shown: the pixels, the colour profile, transparency, animation and, in PNG, the pixel density. EXIF, XMP, IPTC, comments and text chunks go, and so does any part not on that list. BMP has no metadata.
 - An EXIF orientation survives as a new EXIF block that holds the orientation alone, so the browser and the variants job still turn the image. A WebP's orientation goes with the rest of its metadata, because browsers do not turn a WebP. The pixels are copied, not encoded again, and a file with nothing to remove is stored byte for byte. `size_bytes` is the stored file's size.
 - A JPEG loses what follows its end, where phones append further images (a depth map, or the gain map of an HDR photograph) that carry their own EXIF. Those photographs show as standard range.
-- A file whose structure is too damaged to find its metadata is refused with the `image` rule's message. One cut off partway is stored with what arrived, as before.
+- A file whose structure is too damaged to find its metadata is refused as not an image. One cut off partway is stored with what arrived, as before.
 - Media uploaded before this change keeps its metadata.
 
 Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_url`, and the server would check the file only after it lands. That is why the recommended default keeps the upload on the server.
@@ -105,15 +105,29 @@ Browser-to-storage uploads (M9 b) would replace step 3 with `temporary_upload_ur
 
 | Input | Rule | Notes |
 | --- | --- | --- |
-| `file` | `required`, `image`, `max_kilobytes(n)` | `n` follows M2. `image` checks contents, so a renamed text file fails. SVG fails and is excluded by design. |
+| `file` | `required`, `max_kilobytes(n)` | `n` follows M2. The handler decodes the file by its contents, so a renamed text file fails. SVG fails and is excluded by design. There is no `image` rule, which would turn HEIC away. |
 | `alt` | Optional under M5 (b), trimmed, `max_length(500)`. A `decorative` flag may be set instead of text, and the public value's `alt` is then empty. | 500 is a proposed limit, not an owner decision. |
-| Pixel count | Reject when width times height is above a proposed 40 million pixels | This guards against a small file that decodes to a very large image. The limit is proposed, not an owner decision. |
+| Pixel count | Reject when width times height is above a proposed 40 million pixels, or 50 million for HEIC and HEIF (section 6.1) | This guards against a small file that decodes to a very large image. The limit is proposed, not an owner decision. |
 | Name | Never used for the path or the stored name. Its base name (the text after the last `/` or `\`, trimmed, at most 255 characters) is kept in `original_name`, for searching the library (GH-85). Media uploaded before has none. | The docs warn that the client name is untrusted. |
-| Extension | Taken from `extension()` | Only trusted after `image` passes. |
+| Extension and type | Taken from the format the file was decoded as; `jpg` for HEIC and HEIF | Never from the name or type the browser sends. |
 
 The public value never includes the client name: `original_name` is shown only in the admin, on the Media page and in the picker.
 
-An upload that fails the `image` rule, a HEIC or HEIF photograph among them, is told "The file must be a JPEG, PNG, GIF, WebP or BMP image." A file damaged past reading gets the same message.
+An upload that can't be decoded is told "The file must be a JPEG, PNG, GIF, WebP, BMP or HEIC image."
+
+### 6.1 HEIC and HEIF photographs
+
+An iPhone takes HEIC, which most browsers don't show, so the upload keeps a JPEG instead (GH-99, `src/support/heic.rs`). The HEIC file is not kept.
+
+- A file is HEIF by its `ftyp` brand, whatever its name says.
+- The main picture is decoded, turned upright as the file asks, converted from its colour profile (an iPhone's is Display P3) to sRGB, scaled to at most 4096 pixels on its longer side and encoded at JPEG quality 90. HDR photographs show as standard range. Transparency becomes white.
+- The JPEG is written from the pixels alone: no location, camera details, time or orientation tag.
+- The declared size is checked before decoding: at most 50 million pixels, so that a 48 megapixel photograph fits. The 10 MB limit of M2 applies to the HEIC file.
+- Decoding runs off the request threads, one file at a time, because converting a 48 megapixel photograph takes the server's memory to about 760 MB.
+- A damaged or unsupported file, and one holding several pictures (a burst or a sequence), gets a message at the field.
+- The upload field's `accept` names `.heic` and `.heif`, except on an iPhone or iPad. There, leaving them out makes the phone convert the photograph to JPEG itself.
+
+**Decoder.** `heifer`, pinned to an exact version. It was chosen because it is Rust only (no system library, no `unsafe`), is MIT or Apache-2.0, passes `deny.toml`, converts Display P3 to sRGB and reads an iPhone's tiled pictures. It is new, first published in October 2026, with essentially one author. If it is abandoned or proves wrong, the fallback is to call an installed `heif-dec` (libheif) and, where there is none, to refuse HEIC with a message asking for JPEG, as before this change. Its licence does not settle HEVC patent rights.
 
 ## 7. Image variants
 
@@ -159,7 +173,7 @@ Body images (GH-86):
 - `public_images_by_id` loads the media for a list of ids in one query, and runs none for an empty list. `public_body_html` uses it once per body, and the feed once for all its articles, rewriting `/storage/...` URLs to absolute ones with `site_url`.
 - A body image draws as `<figure>` with `srcset` and `sizes` (`RichText::IMAGE_SIZES`, the body column's width) when there are variants, and `<figcaption>` when there is a caption. An image whose media is gone draws nothing. Descriptions and excerpts leave images and captions out.
 - Saving a body that names an id missing from the library is refused at the field (`KnownMedia`). The editor says such an image could not be loaded, with a Remove button, so the body can be saved again.
-- In the editor, the toolbar's Image button opens the library picker. Pasting or dropping an image file (JPEG, PNG, GIF, WebP or BMP) opens a panel above the text that asks for alt text, or Decorative, and uploads once it has one, through `POST /admin/media` with the same limits and errors as the Media page, and inserts the image where it was pasted, or between the blocks where it was dropped. Cancel inserts nothing. A paste that carries text is pasted as text, even when a picture of it comes along, as from a spreadsheet.
+- In the editor, the toolbar's Image button opens the library picker. Pasting or dropping an image file (JPEG, PNG, GIF, WebP, BMP or HEIC) opens a panel above the text that asks for alt text, or Decorative, and uploads once it has one, through `POST /admin/media` with the same limits and errors as the Media page, and inserts the image where it was pasted, or between the blocks where it was dropped. Cancel inserts nothing. A paste that carries text is pasted as text, even when a picture of it comes along, as from a spreadsheet.
 - Pasted text is reshaped by `cleanPastedHtml` (`resources/js/components/rich-text/paste.ts`): an `h1` becomes an h2, `h4` to `h6` become h3, each table row becomes one paragraph with its cells joined by ` | `, and images are left out. The editor then says how many pasted images were left out, since body images only come from the library.
 
 ## 9. Deletion
@@ -230,6 +244,6 @@ The `s3` feature is not part of P1. If a shared bucket is chosen for production 
 ## 12. Risks
 
 - **Production storage.** The local disk resets on each deploy (section 3). Production needs a shared bucket before any upload is kept.
-- **Image size.** A small file can decode to a very large image. The pixel limit in section 6 guards against it.
+- **Image size.** A small file can decode to a very large image. The pixel limits in section 6 guard against it.
 - **Orphan files.** A failed insert or a failed delete can leave a file with no row. Steps 5 and 9 contain both, and M8 decides whether a sweep removes what is left.
 - **Dependency.** M3 and M10 add an image crate. It needs `cargo deny` and `cargo shear` to pass.

@@ -1,7 +1,7 @@
 //! The media library, as docs/design/media.md §4 to §6 describe it.
 
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::iter;
 use std::path::Path;
 
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::jobs::make_variants::MakeVariants;
 use crate::models::Media;
+use crate::support::heic::{self, Refusal};
 use crate::support::image_metadata::without_metadata;
 use crate::support::page_links;
 
@@ -28,14 +29,13 @@ const DIRECTORY: &str = "media";
 /// A small file can decode to a very large image, which would exhaust memory when it is resized.
 const MAX_PIXELS: u64 = 40_000_000;
 const PER_PAGE: u64 = 24;
-/// HEIC and HEIF, what an iPhone takes, fail the `image` rule too, so the message names what works.
-/// The rule on `StoreMedia::file` repeats it, because a rule's message has to be a literal.
-const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP or BMP image.";
+const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP, BMP or HEIC image.";
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct StoreMedia {
-    #[validate(required, image.message("The file must be a JPEG, PNG, GIF, WebP or BMP image."), max_kilobytes(10240))]
+    // No `image` rule: it turns HEIC away. `prepared` reads every file and turns away the rest.
+    #[validate(required, max_kilobytes(10240))]
     file: UploadedFile,
     #[validate(max_length(500))]
     alt: Option<String>,
@@ -188,16 +188,22 @@ pub async fn show(media: Media) -> laravel::Result<Json<MediaItem>> {
 
 pub async fn store(Valid(input): Valid<StoreMedia>) -> laravel::Result<(StatusCode, Json<MediaItem>)> {
     let upload = input.file.clone();
-    let prepared = task::spawn_blocking(move || prepared(upload.path())).await?;
-    // The `image` rule only reads the first bytes, so a damaged file gets this far...
-    let (Some(Prepared { width, height, bytes }), Some(mime), Some(extension)) =
-        (prepared, input.file.content_type(), input.file.extension())
-    else {
-        invalid!(file => NOT_AN_IMAGE);
+    let prepared = match task::spawn_blocking(move || prepared(upload.path())).await {
+        Ok(prepared) => prepared,
+        // A decoder that panics on a file has failed to read it.
+        Err(error) if error.is_panic() => Err(Rejected::NotAnImage),
+        Err(error) => return Err(error.into()),
     };
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        invalid!(file => "The image must be 40 million pixels or fewer.");
-    }
+    let Prepared {
+        mime,
+        extension,
+        width,
+        height,
+        bytes,
+    } = match prepared {
+        Ok(prepared) => prepared,
+        Err(rejected) => invalid!(file => rejected.message()),
+    };
 
     let original_name = base_name(input.file.client_name());
     let path = format!("{DIRECTORY}/{}.{extension}", laravel::str::random(40));
@@ -279,6 +285,8 @@ pub async fn destroy(media: Media) -> laravel::Result<Redirect> {
 
 /// An upload as the public disk keeps it.
 struct Prepared {
+    mime: &'static str,
+    extension: &'static str,
     /// As a browser shows the image: the EXIF orientation of a JPEG or PNG can turn it a quarter, while
     /// that of a WebP is ignored.
     width: u32,
@@ -287,13 +295,60 @@ struct Prepared {
     bytes: Vec<u8>,
 }
 
-fn prepared(path: &Path) -> Option<Prepared> {
+/// Why an upload is not kept.
+enum Rejected {
+    NotAnImage,
+    TooManyPixels,
+    Heic(Refusal),
+}
+
+impl Rejected {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::NotAnImage => NOT_AN_IMAGE,
+            Self::TooManyPixels => "The image must be 40 million pixels or fewer.",
+            Self::Heic(Refusal::Unreadable) => {
+                "This HEIC file couldn’t be read. It may be damaged, or of a kind that isn’t supported."
+            }
+            Self::Heic(Refusal::ManyPictures) => {
+                "This HEIC file holds more than one picture. Export the one you want as JPEG."
+            }
+            Self::Heic(Refusal::TooLarge) => "The image must be 50 million pixels or fewer.",
+        }
+    }
+}
+
+fn prepared(path: &Path) -> Result<Prepared, Rejected> {
+    let mut start = [0; 12];
+    // A file too short to fill `start` is too short to be a HEIF file.
+    let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut start));
+    if read.is_ok() && heic::is_heif(&start) {
+        let original = fs::read(path).map_err(|_| Rejected::NotAnImage)?;
+        let jpeg = heic::to_jpeg(&original).map_err(Rejected::Heic)?;
+        return Ok(Prepared {
+            mime: "image/jpeg",
+            extension: "jpg",
+            width: jpeg.width,
+            height: jpeg.height,
+            bytes: jpeg.bytes,
+        });
+    }
+
+    let prepared = as_uploaded(path).ok_or(Rejected::NotAnImage)?;
+    if u64::from(prepared.width) * u64::from(prepared.height) > MAX_PIXELS {
+        return Err(Rejected::TooManyPixels);
+    }
+    Ok(prepared)
+}
+
+/// An image that browsers show, kept in its own format. `None` when it can't be read as one.
+fn as_uploaded(path: &Path) -> Option<Prepared> {
     let original = fs::read(path).ok()?;
     let reader = ImageReader::new(Cursor::new(&original)).with_guessed_format().ok()?;
-    let format = reader.format();
+    let format = reader.format()?;
     let mut decoder = reader.into_decoder().ok()?;
     // Browsers don't apply EXIF orientation to WebP, so its turn is dropped with the rest of the metadata.
-    let orientation = if format == Some(ImageFormat::WebP) {
+    let orientation = if format == ImageFormat::WebP {
         Orientation::NoTransforms
     } else {
         decoder.orientation().ok()?
@@ -307,6 +362,8 @@ fn prepared(path: &Path) -> Option<Prepared> {
     };
 
     Some(Prepared {
+        mime: format.to_mime_type(),
+        extension: format.extensions_str().first()?,
         width,
         height,
         bytes: without_metadata(&original, orientation)?,

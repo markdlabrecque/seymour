@@ -11,7 +11,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::model::create;
-use laravel::storage;
+use laravel::storage::{self, FakeDisk};
 use laravel::stream::TryStreamExt;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -30,8 +30,19 @@ const OVER_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-8000x5001.png";
 /// 400x225 pixels as a WebP whose EXIF orientation asks for a quarter turn, which browsers ignore.
 const WEBP_ON_ITS_SIDE: &str = "tests/fixtures/phone-gps-turned-400x225.webp";
 
-/// What an upload that isn't a JPEG, PNG, GIF, WebP or BMP is told.
-const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP or BMP image.";
+// The `iphone-*.heic` photographs are real ones; tests/fixtures/README.md names their authors.
+/// An iPhone 11 Pro's, stored on its side with a turn that stands it up as 3024x4032.
+const IPHONE_PORTRAIT: &str = "tests/fixtures/iphone-portrait.heic";
+/// An iPhone 12's, 4032x3024.
+const IPHONE_LANDSCAPE: &str = "tests/fixtures/iphone-landscape.heic";
+/// 48.8 million pixels, the size of an iPhone's largest photograph, in a few kilobytes.
+const HEIC_OF_48_MEGAPIXELS: &str = "tests/fixtures/blank-8064x6048.heic";
+/// Just over 50 million pixels.
+const HEIC_OVER_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-10000x5001.heic";
+
+/// What an upload that isn't a JPEG, PNG, GIF, WebP, BMP or HEIC image is told.
+const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP, BMP or HEIC image.";
+const UNREADABLE_HEIC: &str = "This HEIC file couldn’t be read.";
 
 fn sky() -> laravel::Result<Vec<u8>> {
     Ok(fs::read(SKY)?)
@@ -644,18 +655,151 @@ async fn an_upload_keeps_the_base_name_of_its_file(app: Application) -> laravel:
     Ok(())
 }
 
-/// Issue #85: an iPhone's HEIC photo is refused with the formats that work.
-#[laravel::test]
-async fn a_heic_photo_is_refused_with_the_formats_that_work(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
-    let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
-    heic.resize(4096, 0);
+/// The stored file and row of an upload that was accepted.
+async fn kept(app: &Application, disk: &FakeDisk, path: &str) -> laravel::Result<(Media, Vec<u8>)> {
+    upload(app, Attachment::from_path(path), &[]).await?.assert_created();
+    let media = Media::query().order_by(Media::id.desc()).first_or_fail().await?;
+    let stored = disk.get(&media.path).await?;
+    Ok((media, stored.to_vec()))
+}
 
-    for (name, mime) in [("IMG_0001.HEIC", "image/heic"), ("IMG_0002.jpg", "image/jpeg")] {
-        upload(&app, Attachment::from_data(heic.clone(), name).mime(mime), &[])
-            .await?
-            .assert_invalid_messages(&[("file", NOT_AN_IMAGE)]);
+/// Whether the pixel at `(x, y)` is within a few steps of `colour`, as JPEG's losses leave it.
+fn assert_colour(picture: &image::RgbImage, (x, y): (u32, u32), colour: [u8; 3]) {
+    let mut sums = [0_u32; 3];
+    for dx in 0..24 {
+        for dy in 0..24 {
+            for (sum, value) in sums.iter_mut().zip(picture.get_pixel(x + dx, y + dy).0) {
+                *sum += u32::from(value);
+            }
+        }
     }
+    let mean = sums.map(|sum| (sum + 288) / 576);
+    assert!(
+        mean.iter()
+            .zip(colour)
+            .all(|(&found, expected)| found.abs_diff(expected.into()) <= 4),
+        "at {x},{y}: {mean:?} is not {colour:?}"
+    );
+}
 
-    assert_nothing_was_stored(&app).await
+/// Issue #99: an iPhone's HEIC photograph is kept as an upright sRGB JPEG. The expected colours are
+/// those libheif and `ImageMagick`'s colour management give for the same file.
+#[laravel::test]
+async fn an_iphone_photograph_is_kept_as_an_upright_jpeg_in_srgb(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    for (fixture, size, points) in [
+        (
+            IPHONE_PORTRAIT,
+            (3024, 4032),
+            &[
+                ((514, 1693), [226, 212, 174]),
+                ((2479, 1693), [98, 81, 73]),
+                // Display P3's numbers here, read as sRGB, are 80, 56, 20.
+                ((1152, 1728), [84, 55, 10]),
+            ][..],
+        ),
+        (
+            IPHONE_LANDSCAPE,
+            (4032, 3024),
+            &[((100, 2900), [110, 158, 92]), ((3908, 2900), [252, 209, 223])][..],
+        ),
+    ] {
+        let (media, stored) = kept(&app, &disk, fixture).await?;
+
+        assert_eq!(media.mime, "image/jpeg", "{fixture}");
+        assert_eq!(Path::new(&media.path).extension(), Some("jpg".as_ref()), "{fixture}");
+        assert_eq!((media.width, media.height), size, "{fixture}");
+        assert_eq!(media.size_bytes, u64::try_from(stored.len())?, "{fixture}");
+        assert_eq!(
+            media.original_name.as_deref(),
+            Path::new(fixture).file_name().and_then(|name| name.to_str())
+        );
+        assert_eq!(image::guess_format(&stored)?, image::ImageFormat::Jpeg, "{fixture}");
+        let picture = image::load_from_memory(&stored)?.into_rgb8();
+        assert_eq!(picture.dimensions(), size, "{fixture}");
+        for &(at, colour) in points {
+            assert_colour(&picture, at, colour);
+        }
+    }
+    Ok(())
+}
+
+/// Issue #99: where and with what a photograph was taken stays out of the stored file, and so does
+/// an orientation tag, which would turn the upright picture again.
+#[laravel::test]
+async fn a_converted_photograph_carries_nothing_but_its_picture(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    let original = fs::read(IPHONE_PORTRAIT)?;
+    assert!(contains(&original, "Exif\0\0") && contains(&original, "iPhone 11 Pro"));
+
+    let (_, stored) = kept(&app, &disk, IPHONE_PORTRAIT).await?;
+
+    for detail in ["Exif", "iPhone", "Apple", "http://ns.adobe.com/xap", "2025:07:25"] {
+        assert!(!contains(&stored, detail), "the JPEG carries {detail}");
+    }
+    Ok(())
+}
+
+/// Issue #99: a 48 megapixel photograph is accepted, and stored at most 4096 pixels on its longer side.
+#[laravel::test]
+async fn a_heic_of_48_megapixels_is_scaled_down_and_one_over_50_is_refused(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+
+    upload(&app, Attachment::from_path(HEIC_OVER_THE_PIXEL_LIMIT), &[])
+        .await?
+        .assert_invalid_messages(&[("file", "50 million pixels")]);
+    assert_nothing_was_stored(&app).await?;
+
+    let (media, stored) = kept(&app, &disk, HEIC_OF_48_MEGAPIXELS).await?;
+    assert_eq!((media.width, media.height), (4096, 3072));
+    assert_eq!(image::load_from_memory(&stored)?.into_rgb8().dimensions(), (4096, 3072));
+    Ok(())
+}
+
+/// Issue #99: a damaged, unsupported or multi-picture file gets a message, and the next upload works.
+#[laravel::test]
+async fn a_heic_that_cannot_be_kept_as_one_picture_is_refused_with_a_message(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+    let photograph = fs::read(IPHONE_PORTRAIT)?;
+    let cut = |length: usize| Attachment::from_data(photograph[..length].to_vec(), "IMG_0001.HEIC");
+
+    for (file, message) in [
+        (cut(photograph.len() / 2), UNREADABLE_HEIC),
+        // Cut inside the header, before the pictures are listed.
+        (cut(40), UNREADABLE_HEIC),
+        // Contents decide, not the name or type the browser sends.
+        (cut(40).mime("image/jpeg"), UNREADABLE_HEIC),
+        (
+            Attachment::from_path("tests/fixtures/two-pictures.heic"),
+            "holds more than one picture",
+        ),
+    ] {
+        upload(&app, file, &[])
+            .await?
+            .assert_invalid_messages(&[("file", message)]);
+    }
+    assert_nothing_was_stored(&app).await?;
+
+    kept(&app, &disk, IPHONE_PORTRAIT).await?;
+    Ok(())
+}
+
+/// Issue #99: HEIF files that aren't an iPhone's usual photograph. Transparency, which JPEG lacks,
+/// becomes white, and 10 bits per colour become 8.
+#[laravel::test]
+async fn transparent_and_10_bit_heif_pictures_are_kept_as_jpeg(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("public")?;
+
+    let (_, stored) = kept(&app, &disk, "tests/fixtures/half-transparent.heic").await?;
+    let picture = image::load_from_memory(&stored)?.into_rgb8();
+    // The left half is opaque red, the right half transparent.
+    assert_colour(&picture, (2, 20), [255, 0, 0]);
+    assert_colour(&picture, (38, 20), [255, 255, 255]);
+
+    let (media, _) = kept(&app, &disk, "tests/fixtures/sky-400x225-10-bit.heic").await?;
+    assert_eq!(
+        (media.mime.as_str(), media.width, media.height),
+        ("image/jpeg", 400, 225)
+    );
+    Ok(())
 }

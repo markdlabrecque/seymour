@@ -12,6 +12,7 @@ name = "app"
 
 [dependencies]
 crc32fast = "1"
+heifer = { version = "=1.7.0", default-features = false, features = ["heic"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 laravel-rust = { version = "0.3", features = ["database-postgres", "redis", "sqs"] }
 mimalloc = "0.1"
@@ -63,4 +64,12 @@ debug = false
 # Unoptimized, resizing a 40 megapixel upload takes about half a minute, too long for a test request
 # and close to the queue's job timeout.
 [profile.dev.package.image]
+opt-level = 3
+
+# Unoptimized, decoding a HEIC photograph takes too long for a test request too.
+[profile.dev.package.heifer]
+opt-level = 3
+[profile.dev.package.heifer-hevc-dec]
+opt-level = 3
+[profile.dev.package.heifer-isobmff]
 opt-level = 3

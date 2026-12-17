@@ -6,7 +6,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from '@tiptap/react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { ACCEPTED_IMAGE_TYPES } from '@/components/admin/MediaUpload';
+import { isAcceptedImage } from '@/components/admin/imageTypes';
 import { ImagePicker } from '@/components/fields/MediaWidget';
 
 import { ImageNode, isAllowedHref, richTextExtensions, storedJson } from './extensions';
@@ -14,7 +14,7 @@ import { cleanPastedHtml, droppedImagesMessage, transferredFiles } from './paste
 import PastedImageUpload from './PastedImageUpload';
 import RichTextImage, { type ImageOptions } from './RichTextImage';
 
-const UNSUPPORTED = 'Only JPEG, PNG, GIF, WebP or BMP images can be added here.';
+const UNSUPPORTED = 'Only JPEG, PNG, GIF, WebP, BMP or HEIC images can be added here.';
 
 /** Image files pasted or dropped into the text, waiting for alt text, and where the next one goes. */
 interface PendingUpload {
@@ -45,7 +45,7 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
     function takeFiles(data: DataTransfer | null, pos: number) {
         const files = transferredFiles(data);
         if (!files) return false;
-        const accepted = files.filter((file) => ACCEPTED_IMAGE_TYPES.includes(file.type));
+        const accepted = files.filter(isAcceptedImage);
         setNotice(accepted.length < files.length ? UNSUPPORTED : '');
         if (accepted.length > 0) {
             const added = accepted.map((file) => ({ key: nextFile.current++, file }));
