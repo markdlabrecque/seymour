@@ -18,6 +18,8 @@ pub struct Login {
     pub email: String,
     #[validate(required)]
     pub password: Password,
+    #[serde(default)]
+    pub remember: bool,
 }
 
 #[laravel::auth::page(login)]
@@ -32,7 +34,11 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
         invalid!(email => "Too many sign-in attempts. Wait a minute and try again.");
     }
 
-    if let Err(error) = auth.attempt(&login.email, &login.password).await {
+    if let Err(error) = auth
+        .attempt(&login.email, &login.password)
+        .remember(login.remember)
+        .await
+    {
         rate_limit::hit(&key, LOGIN_LIMIT).await?;
         return Err(error);
     }

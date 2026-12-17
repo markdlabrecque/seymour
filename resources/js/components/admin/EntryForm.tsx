@@ -1,6 +1,10 @@
-import { useForm, type InertiaFormProps } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useForm, usePage, type InertiaFormProps } from '@inertiajs/react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import DraftOffer from '@/components/admin/DraftOffer';
+import { draftScope, schemaFingerprint, useDraft } from '@/components/admin/drafts';
+import SaveFailure from '@/components/admin/SaveFailure';
+import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
@@ -32,7 +36,42 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     const errors: Record<string, string | undefined> = form.errors;
     const outdated = schemaVersion !== FIELD_SCHEMA_VERSION;
 
+    const { failure, visitOptions } = useSaveFailure();
+    const editor = usePage().props.auth.user?.id ?? 0;
+    const draft = useDraft({
+        scope: draftScope(editor, action.url),
+        schema: schemaFingerprint(schemaVersion, fields),
+        values: form.data,
+        dirty: form.isDirty,
+    });
+    // Widgets read some things only as they mount, so a restored copy mounts them afresh.
+    const [restores, setRestores] = useState(0);
+    const [notice, setNotice] = useState('');
+    const formElement = useRef<HTMLFormElement>(null);
+
     useUnsavedWarning(form.isDirty);
+
+    // The button that was pressed has gone, so the focus moves to the first field.
+    useEffect(() => {
+        if (notice) formElement.current?.querySelector<HTMLElement>('input, textarea')?.focus();
+    }, [notice, restores]);
+
+    function restore() {
+        if (!draft.offer) return;
+        const question = 'Replace what you have typed here with the unsaved writing?';
+        if (form.isDirty && !window.confirm(question)) return;
+
+        const { values } = draft.offer.draft;
+        form.setData((current) => ({ ...current, ...values }));
+        draft.restored();
+        setRestores(restores + 1);
+        setNotice(`Restored your unsaved writing. Press ${submitLabel} to keep it.`);
+    }
+
+    function discard() {
+        draft.discard();
+        setNotice('Discarded the unsaved writing.');
+    }
 
     // A field owns its name and every path below it, such as `body.content.0`.
     function errorsFor(name: string) {
@@ -46,11 +85,14 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
 
         form.submit(action.method, action.url, {
             ...keepsForm,
+            ...visitOptions('Not saved', submitLabel),
             preserveScroll: true,
             // The server cleans values, such as trimming a title or lowercasing a slug, so its copy
             // is the new baseline. Anything typed while the save was in flight stays unsaved...
             onSuccess: (page) => {
                 const stored = page.props['entry'] as Entry | undefined;
+                // A new entry's form has gone by now. A stored one's copy goes once it is clean.
+                if (action.method === 'post') draft.saved();
                 if (action.method !== 'put' || !stored) return;
 
                 const saved = startingValues(fields, { ...stored, values: { ...sent, ...stored.values } });
@@ -67,7 +109,17 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     }
 
     return (
-        <form onSubmit={submit} noValidate className="space-y-6">
+        <form ref={formElement} onSubmit={submit} noValidate className="space-y-6">
+            {draft.offer && (
+                <DraftOffer
+                    savedAt={draft.offer.draft.savedAt}
+                    older={draft.older}
+                    disabled={outdated}
+                    onRestore={restore}
+                    onDiscard={discard}
+                />
+            )}
+            <output className="sr-only">{notice}</output>
             {outdated && (
                 <p
                     role="alert"
@@ -84,11 +136,13 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
 
                 return (
                     <FieldWidget
-                        key={schema.name}
+                        key={`${schema.name}:${restores}`}
                         schema={schema}
                         value={form.data[schema.name] ?? null}
                         onChange={(value) => form.setData(schema.name, value)}
                         onLoad={(value) => {
+                            // A restored value is the editor's own unsaved writing, never the stored one.
+                            if (restores > 0) return;
                             form.setData(schema.name, value);
                             form.setDefaults(schema.name, value);
                         }}
@@ -98,7 +152,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     />
                 );
             })}
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
                 <button
                     type="submit"
                     disabled={form.processing || outdated}
@@ -107,6 +161,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     {form.processing ? 'Saving…' : submitLabel}
                 </button>
                 {form.isDirty && <span className="text-sm text-zinc-500">Unsaved changes</span>}
+                <SaveFailure failure={failure} />
             </div>
         </form>
     );

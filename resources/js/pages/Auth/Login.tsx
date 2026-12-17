@@ -61,6 +61,16 @@ export default function Login() {
                                     </p>
                                 )}
                             </div>
+                            <label htmlFor="remember" className="flex items-center gap-2 text-sm">
+                                <input
+                                    id="remember"
+                                    name="remember"
+                                    type="checkbox"
+                                    value="1"
+                                    className="size-4 accent-zinc-900"
+                                />
+                                Keep me signed in
+                            </label>
                             <button
                                 type="submit"
                                 disabled={processing}

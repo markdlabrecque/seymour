@@ -1,6 +1,8 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { browserStorage, clearDrafts } from '@/components/admin/drafts';
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
     const { auth, status, adminNav } = usePage().props;
 
@@ -38,6 +40,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                             href="/logout"
                             method="post"
                             as="button"
+                            // Copies of unsaved writing go with the editor, once they are signed out.
+                            onSuccess={() => {
+                                if (auth.user) clearDrafts(browserStorage(), auth.user.id);
+                            }}
                             className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
                         >
                             Sign out

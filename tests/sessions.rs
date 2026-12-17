@@ -115,3 +115,73 @@ async fn editors_can_sign_out(app: Application) -> laravel::Result<()> {
         .assert_guest();
     Ok(())
 }
+
+// Issue #83: without the tick, sign-in lasts as long as the session, as it did before...
+#[laravel::test]
+async fn sign_in_is_remembered_only_when_asked(app: Application) -> laravel::Result<()> {
+    editor().await?;
+    let credentials = [("email", "editor@example.com"), ("password", "correct-horse")];
+
+    let forgotten = app.post("/login").form(credentials).await;
+    forgotten.assert_authenticated();
+    app.get("/admin/articles")
+        .with_cookies_from(&forgotten)
+        .await
+        .assert_ok();
+    app.travel(3.hours());
+    app.get("/admin/articles")
+        .with_cookies_from(&forgotten)
+        .await
+        .assert_redirect_to("/login");
+
+    // The login form's Inertia visit sends a ticked box as the string it holds.
+    let remembered = app
+        .post("/login")
+        .json(json!({ "email": "editor@example.com", "password": "correct-horse", "remember": "1" }))
+        .await;
+    remembered.assert_authenticated();
+    app.travel(3.hours());
+    app.get("/admin/articles")
+        .with_cookies_from(&remembered)
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+// Issue #83: a redirect would swap the sign-in page in over the form the editor is saving...
+#[laravel::test]
+async fn a_signed_out_inertia_write_is_refused_without_a_redirect(app: Application) {
+    for path in ["/admin/articles/1", "/admin/pages/1", "/admin/tags/1"] {
+        app.put(path)
+            .header("x-inertia", "true")
+            .json(json!({ "title": "Unsaved" }))
+            .await
+            .assert_status(401);
+    }
+    app.post("/admin/articles/1/publication")
+        .header("x-inertia", "true")
+        .await
+        .assert_status(401);
+    app.delete("/admin/articles/1/publication")
+        .header("x-inertia", "true")
+        .await
+        .assert_status(401);
+}
+
+// Issue #83: only Inertia writes change; page views and plain requests still go to sign-in...
+#[laravel::test]
+async fn signed_out_page_views_and_plain_writes_still_go_to_sign_in(app: Application) {
+    // An Inertia visit names the asset version of the page it came from, or gets 409.
+    let page = app.get("/login").await.text();
+    let version = page
+        .split_once(r#""version":""#)
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map_or("", |(version, _)| version);
+
+    app.get("/admin/articles")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", version)
+        .await
+        .assert_redirect_to("/login");
+    app.post("/admin/articles").await.assert_redirect_to("/login");
+}

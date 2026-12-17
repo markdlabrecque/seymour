@@ -1,6 +1,7 @@
 import '@inertiajs/core';
 
 export interface SharedUser {
+    id: number;
     name: string;
     email: string;
 }
