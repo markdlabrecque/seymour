@@ -1,5 +1,6 @@
 //! Issue #109: the server holds edits to a live entry until they are published or discarded, and
 //! visitors see nothing of them before that.
+//! Issue #126: a save on a live entry is held, and the edit form opens on what is held.
 
 use app::content::{Fields, version};
 use app::models::{Article, HeldEdit, Media, Page, Status, Tag, User};
