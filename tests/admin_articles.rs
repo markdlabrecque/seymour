@@ -103,7 +103,7 @@ async fn a_body_the_types_do_not_allow_is_rejected(app: Application) -> laravel:
         ] }] }),
         json!("<p>Hello</p>"),
         json!({ "type": "doc", "content": [
-            { "type": "codeBlock", "attrs": { "language": "rust", "theme": "dark" }, "content": [] },
+            { "type": "codeBlock", "attrs": { "language": "rust", "theme": "dark" }, "content": [{ "type": "text", "text": "x" }] },
         ] }),
     ];
 
