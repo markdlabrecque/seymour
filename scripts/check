@@ -49,6 +49,9 @@ npm run --silent build
 step "Public pages load no editor code"
 node scripts/public-bundle-check.mjs
 
+step "Built site asks no other host for styles or fonts"
+node scripts/font-build-check.mjs
+
 step "Frontend advisories (npm audit)"
 npm audit
 
