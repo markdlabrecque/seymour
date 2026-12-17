@@ -53,7 +53,7 @@ pub struct StoredTag {
 }
 
 /// One submitted tag.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Submitted {
     Stored(StoredTag),
@@ -110,6 +110,18 @@ impl LinkedField<Article> for Tags {
         let tags: Vec<Submitted> = serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))?;
 
         Ok(Box::new(TagLinks { tags }))
+    }
+
+    /// A typed name isn't gone: publishing creates it.
+    async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
+        let tags: Vec<Submitted> = serde_json::from_value(value.clone())?;
+        let stored = still_stored(&tags).await?;
+        let (kept, deleted): (Vec<_>, Vec<_>) = tags.into_iter().partition(|tag| match tag {
+            Submitted::Stored(tag) => stored.contains(&tag.id),
+            Submitted::Typed(_) => true,
+        });
+        *value = serde_json::to_value(kept)?;
+        Ok(deleted.iter().map(|tag| format!("tag “{}”", tag.name())).collect())
     }
 
     fn load(&self, entries: &[&Article]) -> impl Future<Output = laravel::Result<Vec<Value>>> + Send {

@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::UpdateBuilder;
 use laravel::prelude::*;
 use laravel::routing::Bound;
@@ -5,7 +6,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 
 use super::entries;
-use crate::content::{Publishable, Status};
+use crate::content::{self, ContentType, Fields, Publishable, Status};
 
 /// Registers a publishable content type's publication routes under `/{M::ADMIN_PATH}`.
 #[track_caller]
@@ -59,23 +60,41 @@ pub async fn store<M: Publishable>(
     Ok(redirect!(entries::edit::<M>, &entry).with("status", format!("{label} {done}.")))
 }
 
-/// Unpublishes a live entry, or cancels the schedule of one that isn't live yet.
+/// Unpublishes a live entry, or cancels the schedule of one that isn't live yet. Held edits go into
+/// the draft, so nothing an editor wrote is left waiting on an entry that can't publish it.
 pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>) -> laravel::Result<Redirect> {
-    let never_live = entry.goes_live_later();
-    let mut update = UpdateBuilder::new(&mut entry).set(M::status_column(), Status::Draft);
+    let (never_live, gone) = db::transaction(async |_| {
+        // Locked first, so that no edit can be held between reading the copy and saving it.
+        entry = <M as ContentType>::query()
+            .lock_for_update()
+            .find_or_fail(*M::META.key.get(&entry))
+            .await?;
+        let overlay = Fields::<M>::with_held(&entry).await?;
+        if overlay.held.is_some() {
+            let seen = content::version(&entry).await?;
+            Fields::<M>::save(overlay.values, &mut entry, seen).await?;
+        }
 
-    if never_live {
-        update = update.set(M::published_at_column(), None::<Timestamp>);
-    }
-    update.await?;
+        let never_live = entry.goes_live_later();
+        let mut update = UpdateBuilder::new(&mut entry).set(M::status_column(), Status::Draft);
+        if never_live {
+            update = update.set(M::published_at_column(), None::<Timestamp>);
+        }
+        update.await?;
+        Ok((never_live, overlay.gone))
+    })
+    .await?;
 
-    let message = if never_live {
+    let mut message = if never_live {
         format!("{} schedule cancelled.", M::LABEL)
     } else if M::RESERVES_ADDRESS {
         format!("{} unpublished. Its address stays reserved.", M::LABEL)
     } else {
         format!("{} unpublished.", M::LABEL)
     };
+    if !gone.is_empty() {
+        message = format!("{message} Left out, as it was deleted: {}.", gone.join(", "));
+    }
 
     Ok(redirect!(entries::edit::<M>, &entry).with("status", message))
 }

@@ -1,11 +1,12 @@
 use laravel::db;
 use laravel::time::Timestamp;
-use laravel::validation::{InvalidInput, Rule, Rules, ValidationError, invalid};
+use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde_json::{Map, Value};
 
 use super::ContentType;
 use super::field::{Assignment, Decoding, LinkedWrite};
 use super::fields_list::Fields;
+use super::held;
 
 impl<M: ContentType> Fields<M> {
     /// Validates `input` and inserts it as a new entry.
@@ -34,7 +35,7 @@ impl<M: ContentType> Fields<M> {
         match decoded.update(entry, seen).await {
             Err(error) if db::is_unique_violation(&error) => {
                 // `entry` may hold the refused values, which would pass as already its own.
-                let stored = M::query().find_or_fail(M::META.key.get(entry).clone()).await?;
+                let stored = M::query().find_or_fail(*M::META.key.get(entry)).await?;
                 Err(Self::lost_race(input, Some(&stored), error).await)
             }
             written => written,
@@ -97,7 +98,7 @@ impl<M: ContentType> Fields<M> {
         Ok(Decoded { assignments, links })
     }
 
-    fn normalize(&self, input: &mut Map<String, Value>) {
+    pub(super) fn normalize(&self, input: &mut Map<String, Value>) {
         for field in self.iter() {
             if !field.is_required() {
                 input.entry(field.name()).or_insert_with(|| field.initial());
@@ -172,7 +173,8 @@ impl<M: ContentType> Decoded<M> {
         .await
     }
 
-    /// Updates `entry`'s row, then saves the linked fields, unless the row changed after `seen`.
+    /// Updates `entry`'s row, then saves the linked fields, unless the row or its held copy changed
+    /// after `seen`. What it writes replaces the held copy.
     ///
     /// The row stays locked from that check until the write, so two saves from the same copy
     /// can't both pass it. `updated_at` moves when a column or a linked value changed, and stays
@@ -180,18 +182,14 @@ impl<M: ContentType> Decoded<M> {
     ///
     /// # Errors
     ///
-    /// Fails when the row changed after `seen`, or when the update or a linked field's save
+    /// Fails when the row or its held copy changed after `seen`, or when the update or a linked field's save
     /// fails. The row then keeps its old values, though `entry` may hold the new ones in memory.
     pub async fn update(self, entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
         let Self { assignments, links } = self;
 
         db::transaction(async |_| {
-            let key = M::META.key.get(entry).clone();
-            *entry = <M as ContentType>::query().lock_for_update().find_or_fail(key).await?;
+            let held = held::lock_as_seen(entry, seen).await?;
             let edited_at = entry.updated_at();
-            if edited_at != seen {
-                invalid!(updated_at => "Someone saved this entry after you opened it.");
-            }
 
             let fields = M::fields();
             let linked = if links.is_empty() {
@@ -214,6 +212,9 @@ impl<M: ContentType> Decoded<M> {
                 laravel::model::UpdateBuilder::new(&mut *entry)
                     .set(M::updated_at_column(), laravel::now())
                     .await?;
+            }
+            if let Some(held) = held {
+                held.delete().await?;
             }
             Ok(())
         })

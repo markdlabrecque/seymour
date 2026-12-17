@@ -169,13 +169,20 @@ pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Pag
 }
 
 pub async fn update<M: ContentType>(Bound(mut entry): Bound<M>, request: Request) -> laravel::Result<Redirect> {
+    let (input, seen) = form(&request)?;
+
+    Fields::<M>::save(input, &mut entry, seen).await?;
+
+    Ok(redirect!(edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))
+}
+
+/// A submitted form and the version of the entry it was opened on.
+pub(super) fn form(request: &Request) -> laravel::Result<(Map<String, Value>, Timestamp)> {
     let mut input: Map<String, Value> = request.parse()?;
     let seen = input.remove("updated_at");
     let Some(seen) = seen.and_then(|seen| seen.as_str()?.parse::<Timestamp>().ok()) else {
         invalid!(updated_at => "This form is out of date. Reload the page, then try again.");
     };
 
-    Fields::<M>::save(input, &mut entry, seen).await?;
-
-    Ok(redirect!(edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))
+    Ok((input, seen))
 }

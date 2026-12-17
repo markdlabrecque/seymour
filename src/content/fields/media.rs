@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::db::col;
 use laravel::model::{Column, Model};
@@ -84,6 +84,30 @@ impl<M: ContentType> Field<M> for MediaField<M> {
     fn decode(&self, value: Value) -> Result<Option<u64>, FieldError> {
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
     }
+
+    async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
+        let ids: Vec<u64> = value.as_u64().into_iter().collect();
+        if deleted_media(ids).await?.is_empty() {
+            return Ok(Vec::new());
+        }
+        *value = Value::Null;
+        Ok(vec![self.label.to_lowercase()])
+    }
+}
+
+/// Those of `ids` that the library no longer has.
+pub(super) async fn deleted_media(ids: Vec<u64>) -> laravel::Result<HashSet<u64>> {
+    let mut deleted: HashSet<u64> = ids.iter().copied().collect();
+    if !deleted.is_empty() {
+        for media in Media::query()
+            .filter(col(Media::META.key.name()).is_in(ids))
+            .get()
+            .await?
+        {
+            deleted.remove(&media.id);
+        }
+    }
+    Ok(deleted)
 }
 
 /// An image as a public page shows it.

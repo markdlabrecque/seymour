@@ -65,6 +65,7 @@ pub fn routes(route: &mut Router) {
 
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
+            admin::entry_held_edit::routes::<Article>(route);
             admin::entry_options::routes::<Article>(route);
             route.get("/articles/{article}/preview", admin::article_preview::show);
             route.get("/articles/tags", admin::article_tags::index);
@@ -75,11 +76,13 @@ pub fn routes(route: &mut Router) {
             route.put("/pages/menu/{page}", admin::page_menu::update);
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);
+            admin::entry_held_edit::routes::<Page>(route);
             admin::entry_options::routes::<Page>(route);
             route.get("/pages/{page}/preview", admin::page_preview::show);
 
             admin::entries::routes::<Tag, _, _>(route, admin::entries::index::<Tag>);
             admin::entry_publication::routes::<Tag>(route);
+            admin::entry_held_edit::routes::<Tag>(route);
 
             route
                 .get("/media", admin::media::index)

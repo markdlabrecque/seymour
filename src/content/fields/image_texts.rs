@@ -6,7 +6,7 @@ use laravel::validation::{DatabaseRules, Rule, Rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::media::{LIBRARY_URL, PublicImage, public_images};
+use super::media::{LIBRARY_URL, PublicImage, deleted_media, public_images};
 use super::text::trim;
 use crate::content::{BoxFuture, ContentType, FieldConfig, FieldError, LinkedField, LinkedWrite};
 use crate::models::Media;
@@ -159,6 +159,22 @@ impl<M: HasImageTexts> LinkedField<M> for ImageTexts {
         }
 
         Ok(Box::new(Rows(rows)))
+    }
+
+    async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
+        let Value::Array(rows) = value else {
+            return Ok(Vec::new());
+        };
+        let image = |row: &Value| row.get("image_id").and_then(Value::as_u64);
+        let deleted = deleted_media(rows.iter().filter_map(image).collect()).await?;
+        let mut gone = Vec::new();
+        for (number, row) in (1..).zip(rows) {
+            if image(row).is_some_and(|id| deleted.contains(&id)) {
+                row["image_id"] = Value::Null;
+                gone.push(format!("image in row {number}"));
+            }
+        }
+        Ok(gone)
     }
 
     fn load(&self, entries: &[&M]) -> impl Future<Output = laravel::Result<Vec<Value>>> + Send {

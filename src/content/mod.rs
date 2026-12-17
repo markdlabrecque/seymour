@@ -6,6 +6,7 @@
 mod field;
 pub mod fields;
 mod fields_list;
+mod held;
 mod pipeline;
 mod publication;
 mod schema;
@@ -20,6 +21,7 @@ use serde::Serialize;
 
 pub use self::field::{AnyField, Assignment, BoxFuture, Decoding, Field, FieldError, LinkedField, LinkedWrite};
 pub use self::fields_list::Fields;
+pub use self::held::{Overlay, version};
 pub use self::pipeline::Decoded;
 pub use self::publication::{Publication, Publishable, State, Status};
 pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
@@ -28,7 +30,7 @@ pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, S
 ///
 /// Only the fields' columns can be written from a request. Every other column is a system
 /// column that the application sets itself.
-pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
+pub trait ContentType: Model<Key = u64> + RouteModel + RouteParam + Serialize {
     /// The singular name editors see, such as `"Article"`.
     const LABEL: &'static str;
     const PLURAL: &'static str;

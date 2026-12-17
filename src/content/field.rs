@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::future::{Future, ready};
 use std::pin::Pin;
 
 use laravel::db::{Condition, IntoExpr};
@@ -93,6 +93,12 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Takes out of a submitted value whatever it names that has been deleted since, and names
+    /// each one.
+    fn prune(&self, _value: &mut Value) -> impl Future<Output = laravel::Result<Vec<String>>> + Send {
+        ready(Ok(Vec::new()))
+    }
+
     /// The entries whose value names media `media`, beside a media field's own column, which
     /// the media's list of entries finds by itself. `None` when the value never names media.
     fn uses_media(&self, _media: u64) -> Option<Condition> {
@@ -130,6 +136,11 @@ pub trait LinkedField<M: ContentType>: Send + Sync + 'static {
     /// Adds rules at paths below the name, such as `image_texts.1.text`, for a value made of parts.
     fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
         rules
+    }
+
+    /// [`Field::prune`] for a linked value.
+    fn prune(&self, _value: &mut Value) -> impl Future<Output = laravel::Result<Vec<String>>> + Send {
+        ready(Ok(Vec::new()))
     }
 
     /// The condition for entries that use the media file `media` through this field.
@@ -233,6 +244,9 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     /// Returns the field's [`FieldError`] when decoding or a check fails.
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError>;
 
+    /// [`Field::prune`] or [`LinkedField::prune`].
+    fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>>;
+
     /// A linked field's [`LinkedField::rules_below`].
     fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
         rules
@@ -319,6 +333,10 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for Columned<F> {
         Field::uses_media(&self.0, media)
     }
 
+    fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>> {
+        Box::pin(Field::prune(&self.0, value))
+    }
+
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError> {
         let value = Field::decode(&self.0, value)?;
         self.0.check(&value, entry)?;
@@ -402,6 +420,10 @@ impl<M: ContentType, F: LinkedField<M>> AnyField<M> for Linked<F> {
 
     fn uses_media(&self, media: u64) -> Option<Condition> {
         self.0.uses_media(media)
+    }
+
+    fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>> {
+        Box::pin(self.0.prune(value))
     }
 
     fn is_linked(&self) -> bool {

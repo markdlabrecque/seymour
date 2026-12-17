@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use laravel::db::{self, AssertSqlSafe, Condition, IntoExpr, col};
 use laravel::model::{Column, Model};
 use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
@@ -5,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::media::LIBRARY_URL;
+use super::media::{LIBRARY_URL, deleted_media};
 use super::public_images_by_id;
 use super::reference::options_url;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
@@ -89,6 +91,15 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
         vec![Rule::custom(KnownMedia)]
     }
 
+    async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
+        let body: V = serde_json::from_value(value.clone())?;
+        let deleted = deleted_media(body.media_ids()).await?;
+        if !drop_images(value, &deleted) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![format!("image in {}", self.label.to_lowercase())])
+    }
+
     fn uses_media(&self, media: u64) -> Option<Condition> {
         // The column comes from code and the key is a number, so neither can carry SQL.
         let path = format!(r#"$.** ? (@.type == "image" && @.attrs.mediaId == {media})"#);
@@ -111,6 +122,31 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
             _ => Ok(()),
         }
     }
+}
+
+/// Removes the image nodes showing `deleted` media, and any quote or list that this empties, which
+/// the editor couldn't open. Returns whether it removed anything.
+fn drop_images(node: &mut Value, deleted: &HashSet<u64>) -> bool {
+    let Some(Value::Array(children)) = node.get_mut("content") else {
+        return false;
+    };
+    let mut dropped = false;
+    children.retain_mut(|child| {
+        let shows_deleted = child["type"] == "image"
+            && child["attrs"]["mediaId"]
+                .as_u64()
+                .is_some_and(|id| deleted.contains(&id));
+        if shows_deleted {
+            dropped = true;
+            return false;
+        }
+        if !drop_images(child, deleted) {
+            return true;
+        }
+        dropped = true;
+        child["content"].as_array().is_some_and(|rest| !rest.is_empty())
+    });
+    dropped
 }
 
 /// Fails when the document names an image that isn't in the media library. It only reads the
@@ -173,6 +209,9 @@ pub async fn public_body_html(body: &RichText) -> laravel::Result<String> {
 pub trait RichTextColumn: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static {
     fn is_blank(&self) -> bool;
 
+    /// The keys of the media that the document shows.
+    fn media_ids(&self) -> Vec<u64>;
+
     /// The document as HTML that is safe to put on a page: every value in it is escaped.
     fn to_html(&self) -> String;
 }
@@ -180,6 +219,10 @@ pub trait RichTextColumn: Serialize + DeserializeOwned + IntoExpr + Clone + Send
 impl RichTextColumn for RichText {
     fn is_blank(&self) -> bool {
         Self::is_blank(self)
+    }
+
+    fn media_ids(&self) -> Vec<u64> {
+        Self::media_ids(self)
     }
 
     fn to_html(&self) -> String {
