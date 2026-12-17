@@ -59,10 +59,11 @@ async fn moves_past_either_end_change_nothing(app: Application) -> laravel::Resu
     let user = User::factory().create().await?;
     let pages = menu_pages(&["Alpha", "Bravo"]).await?;
 
-    move_page(&app, &user, &pages[0], "up").await;
-    move_page(&app, &user, &pages[1], "down").await;
-
-    assert_eq!(site_nav(&app).await, ["Alpha", "Bravo"]);
+    // Checked after each move: two wrong swaps would cancel out.
+    for (page, direction) in [(&pages[0], "up"), (&pages[1], "down")] {
+        move_page(&app, &user, page, direction).await;
+        assert_eq!(site_nav(&app).await, ["Alpha", "Bravo"], "after {direction}");
+    }
     Ok(())
 }
 
