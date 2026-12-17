@@ -3,6 +3,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::config::site::Site;
 use crate::http::handlers::{admin, pages};
 use crate::models::User;
 use crate::support::site_url;
@@ -24,6 +25,7 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
+            timeZone => laravel::config().section::<Site>().time_zone.name().to_owned(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             auth => json!({ "user": user }),
             adminNav => admin_nav,

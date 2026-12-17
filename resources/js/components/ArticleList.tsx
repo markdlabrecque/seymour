@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 
 import { formatDate } from '@/lib/date';
 
@@ -11,6 +11,8 @@ export interface ArticleSummary {
 }
 
 export default function ArticleList({ articles }: { articles: ArticleSummary[] }) {
+    const { timeZone } = usePage().props;
+
     return (
         <ul className="divide-y divide-zinc-200">
             {articles.map((article) => (
@@ -24,7 +26,7 @@ export default function ArticleList({ articles }: { articles: ArticleSummary[] }
                         </Link>
                         {article.publishedAt && (
                             <p className="mt-1 text-sm text-zinc-500">
-                                <time dateTime={article.publishedAt}>{formatDate(article.publishedAt)}</time>
+                                <time dateTime={article.publishedAt}>{formatDate(article.publishedAt, timeZone)}</time>
                             </p>
                         )}
                         {article.summary && <p className="mt-2 text-zinc-600">{article.summary}</p>}

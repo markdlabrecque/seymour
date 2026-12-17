@@ -1,10 +1,16 @@
 import { useSyncExternalStore } from 'react';
 
-const format = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' });
+const plainDate = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Formats an RFC 3339 timestamp or a `YYYY-MM-DD` date from the server, the same way on every machine. */
-export function formatDate(value: string): string {
-    return format.format(new Date(value));
+/**
+ * Formats a server date the same way on every machine. A timestamp shows its day in the site's
+ * `timeZone`; a plain `YYYY-MM-DD` date, such as `updatedOn`, shows the day that was typed.
+ */
+export function formatDate(value: string, timeZone: string): string {
+    // `new Date` reads a plain date as UTC midnight, so formatting it in UTC never shifts the day.
+    const zone = plainDate.test(value) ? 'UTC' : timeZone;
+
+    return new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: zone }).format(new Date(value));
 }
 
 const unchanging = () => () => {};

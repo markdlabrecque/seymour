@@ -1,11 +1,11 @@
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { useId, useState } from 'react';
 
 import StatusBadge from '@/components/admin/StatusBadge';
 import type { ContentType, Publication, PublicationStatus } from '@/components/fields/schema';
 import Pagination, { type PageLink } from '@/components/Pagination';
 import AdminLayout from '@/layouts/AdminLayout';
-import { formatDate } from '@/lib/date';
+import { formatDate, formatLocalTime, useTimeZone } from '@/lib/date';
 
 interface Row {
     id: number;
@@ -28,6 +28,9 @@ interface Props {
 export default function Index({ contentType, entries, links, statuses, q, statusFilter: status }: Props) {
     const { label, plural, adminPath } = contentType;
     const filtered = q !== null || status !== null;
+    const { timeZone } = usePage().props;
+    // The editor's own zone, as the Schedule control shows it; unknown while rendering on the server.
+    const editorTimeZone = useTimeZone();
 
     return (
         <AdminLayout>
@@ -78,10 +81,25 @@ export default function Index({ contentType, entries, links, statuses, q, status
                                 </Link>
                                 <p className="text-sm text-zinc-500">
                                     {entry.publicUrl && <>{entry.publicUrl} · </>}updated{' '}
-                                    <time dateTime={entry.updatedAt}>{formatDate(entry.updatedAt)}</time>
+                                    <time dateTime={entry.updatedAt}>{formatDate(entry.updatedAt, timeZone)}</time>
                                 </p>
                             </div>
-                            {entry.publication && <StatusBadge status={entry.publication.status} />}
+                            {entry.publication && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {entry.publication.status === 'scheduled' &&
+                                        entry.publication.publishedAt &&
+                                        editorTimeZone && (
+                                            <p className="text-sm text-zinc-500">
+                                                Goes live{' '}
+                                                <time dateTime={entry.publication.publishedAt}>
+                                                    {formatLocalTime(entry.publication.publishedAt)}
+                                                </time>{' '}
+                                                ({editorTimeZone})
+                                            </p>
+                                        )}
+                                    <StatusBadge status={entry.publication.status} />
+                                </div>
+                            )}
                         </li>
                     ))}
                 </ul>
