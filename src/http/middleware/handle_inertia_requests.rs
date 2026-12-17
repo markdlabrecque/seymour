@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::config::site::Site;
 use crate::http::handlers::{admin, pages};
 use crate::models::User;
-use crate::support::site_url;
+use crate::support::{backups, site_url};
 
 pub struct HandleInertiaRequests;
 
@@ -18,6 +18,11 @@ impl inertia::Middleware for HandleInertiaRequests {
 
         // The admin has its own navigation.
         let is_admin = request.resembles("admin") || request.resembles("admin/*");
+        let backup = if user.is_some() && is_admin {
+            Some(backups::status().await)
+        } else {
+            None
+        };
         if !is_admin {
             let title = &laravel::config().app.name;
             head::merge(Head::new().feed(Feed::atom(site_url("/feed.xml")).title(title)));
@@ -31,6 +36,9 @@ impl inertia::Middleware for HandleInertiaRequests {
             adminNav => admin_nav,
             if !is_admin {
                 siteNav => inertia::lazy(pages::site_nav),
+            }
+            if let Some(backup) = backup {
+                backup => backup,
             }
         })
     }

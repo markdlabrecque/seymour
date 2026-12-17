@@ -78,6 +78,8 @@ scripts/restore             # list the backups
 scripts/restore <name>      # put one back
 ```
 
+The admin's Account page shows when the last backup was made, and every admin page warns when it is more than two days old, missing, or cannot be checked.
+
 `scripts/backup` can run while the site is running. It dumps the database inside the compose container and copies every file under `storage/app`. Each file is stored once and shared by every backup that uses it, so a new backup costs little more than the database. It keeps the newest 30 and removes files that none of them use.
 
 Backups go to `~/seymour-backups`, readable only by you. Set `BACKUP_DIR` in `.env` to use another folder outside the checkout. It must be empty or already hold Seymour backups. Set `BACKUP_COPY_DIR` to keep a second copy, for example on another drive. The folder has to exist: if it is missing, such as when the drive is unplugged, the backup still succeeds and warns, and the next one catches the copy up.

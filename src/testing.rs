@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use crate::content::ContentType;
 
+// Admin pages read the backup folder, and its default holds the developer's own backups.
+const NO_BACKUPS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/no-backups");
+
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 #[must_use]
 pub fn create() -> Application {
@@ -22,6 +25,7 @@ pub fn configure() -> ApplicationBuilder {
             ("APP_NAME", "Seymour"),
             ("APP_DEBUG", "true"),
             ("APP_URL", "http://localhost"),
+            ("BACKUP_DIR", NO_BACKUPS),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
@@ -77,6 +81,16 @@ mod tests {
     use laravel::config::database::Source;
 
     use super::{checkout_database_url, configure};
+    use crate::config::backups::Backups;
+
+    // No test reads the developer's own backups unless it names a folder itself.
+    #[test]
+    fn the_test_application_looks_for_backups_inside_its_checkout() {
+        let app = configure().create();
+        let dir = app.config().section::<Backups>().dir.clone().unwrap_or_default();
+
+        assert!(dir.starts_with(env!("CARGO_MANIFEST_DIR")), "{dir:?}");
+    }
 
     // Test runs from two checkouts at the same time never use each other's databases.
     #[test]
