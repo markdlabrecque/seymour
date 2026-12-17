@@ -1,10 +1,10 @@
-use laravel::db::{self, Builder};
+use laravel::db::{self, Builder, Condition};
 use laravel::model::Column;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::content::fields::Text;
-use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::content::{ContentType, Fields, Publication, Publishable, State, Status};
 
 /// The longest a tag's name may be.
 pub const MAX_NAME_LENGTH: usize = 50;
@@ -47,6 +47,14 @@ impl ContentType for Tag {
         Self::query().order_by(db::raw!("lower(name)")).order_by(Self::id.asc())
     }
 
+    fn title_column() -> Column<Self, String> {
+        Self::name
+    }
+
+    fn status_is(state: State) -> Option<Condition> {
+        Self::in_state(state)
+    }
+
     fn title(&self) -> &str {
         &self.name
     }
@@ -75,6 +83,11 @@ impl Publishable for Tag {
     // app's must not read as a schedule.
     fn goes_live_later(&self) -> bool {
         false
+    }
+
+    // Nor does a query compare that stamp with the app's clock.
+    fn is_live() -> Condition {
+        Self::status.eq(Status::Published)
     }
 }
 

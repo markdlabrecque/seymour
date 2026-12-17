@@ -5,7 +5,10 @@ use laravel::routing::{Bound, Handler};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::content::{ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION};
+use crate::content::{ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
+use crate::support::page_links;
+
+const PER_PAGE: u64 = 50;
 
 /// Registers a content type's admin routes under `/{M::ADMIN_PATH}`.
 ///
@@ -35,30 +38,68 @@ where
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Row<'a, K> {
-    id: &'a K,
+struct Row<K> {
+    id: K,
     title: String,
     public_url: Option<String>,
     publication: Option<Publication>,
     updated_at: Timestamp,
 }
 
-pub async fn index<M: ContentType>() -> laravel::Result<Page> {
-    let found = M::admin_index().get().await?;
-    let entries: Vec<_> = found
-        .iter()
+/// `q` searches titles, ignoring capitals. `status` narrows a type that publishes.
+#[laravel::query]
+#[derive(Serialize)]
+pub struct IndexQuery {
+    #[validate(max_length(255))]
+    q: Option<String>,
+    status: Option<State>,
+}
+
+pub async fn index<M: ContentType>(Query(mut query): Query<IndexQuery>) -> laravel::Result<Page> {
+    // Dropped here so that a blank search, or a status on a type without one, reaches neither the
+    // page links nor the form.
+    query.q = query.q.filter(|q| !q.is_empty());
+    let statuses: Vec<State> = [State::Draft, State::Scheduled, State::Published]
+        .into_iter()
+        .filter(|state| M::status_is(*state).is_some())
+        .collect();
+    query.status = query.status.filter(|status| statuses.contains(status));
+
+    let mut found = M::admin_index();
+    if let Some(q) = &query.q {
+        found = found.filter(M::title_column().contains(q));
+    }
+    if let Some(status) = query.status.and_then(M::status_is) {
+        found = found.filter(status);
+    }
+
+    let content_type = ContentTypeProps::of::<M>();
+    let page = found
+        .paginate(PER_PAGE)
+        .await?
+        .on_each_side(1)
+        .with_path(content_type.admin_path.clone())
+        .appends(&query)
         .map(|entry| Row {
-            id: M::META.key.get(entry),
+            id: M::META.key.get(&entry).clone(),
             title: entry.title().to_owned(),
             public_url: entry.public_url(),
             publication: entry.publication(),
             updated_at: entry.updated_at(),
-        })
-        .collect();
+        });
+    let links = page_links(&page)?;
 
     Ok(inertia::render(
         "Admin/Entries/Index",
-        props! { contentType => ContentTypeProps::of::<M>(), entries },
+        props! {
+            contentType => content_type,
+            entries => page.into_items(),
+            links,
+            statuses,
+            q => query.q,
+            // `status` is the shared flash message, which this would replace.
+            statusFilter => query.status,
+        },
     ))
 }
 

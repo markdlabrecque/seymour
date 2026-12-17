@@ -4,7 +4,7 @@ use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, 
 use laravel::time::Timestamp;
 
 use crate::content::fields::{Boolean, HasImageTexts, ImageTexts, RichTextField, Slug, Text};
-use crate::content::{ContentType, Fields, Publication, Publishable, Status};
+use crate::content::{ContentType, Fields, Publication, Publishable, State, Status};
 use crate::models::PageImageText;
 use crate::routes::web::RESERVED;
 use crate::support::RichText;
@@ -77,6 +77,14 @@ impl ContentType for Page {
         Self::query()
             .order_by(Self::updated_at.desc())
             .order_by(Self::id.desc())
+    }
+
+    fn title_column() -> Column<Self, String> {
+        Self::title
+    }
+
+    fn status_is(state: State) -> Option<Condition> {
+        Self::in_state(state)
     }
 
     fn title(&self) -> &str {

@@ -10,7 +10,7 @@ mod pipeline;
 mod publication;
 mod schema;
 
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::model::{Column, Model};
 use laravel::routing::RouteModel;
 use laravel::time::Timestamp;
@@ -46,9 +46,22 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
     /// The base query that generic code builds on.
     fn query() -> Builder<Self>;
 
-    /// Every entry, in the order the admin index lists them.
+    /// Every entry, in the order the admin index lists them. The order is total, so that no entry
+    /// repeats or goes missing between pages.
     fn admin_index() -> Builder<Self> {
         Self::query()
+    }
+
+    /// The column editors search by title.
+    fn title_column() -> Column<Self, String>;
+
+    /// Narrows the admin index to entries in `state`, or `None` for a state this type's entries
+    /// are never in, which for a type that doesn't publish is every state.
+    /// `content_types_that_publish_can_be_filtered` holds it to
+    /// [`publication`](Self::publication).
+    #[must_use]
+    fn status_is(_state: State) -> Option<Condition> {
+        None
     }
 
     fn title(&self) -> &str;

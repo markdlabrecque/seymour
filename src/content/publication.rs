@@ -1,5 +1,5 @@
 use laravel::Enum;
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::model::Column;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ pub enum Status {
 
 /// What an entry is right now, as the admin shows it. A scheduled entry is stored as
 /// [`Status::Published`] with a `published_at` that hasn't arrived, so it goes live with no job.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     Draft,
@@ -93,11 +93,30 @@ pub trait Publishable: ContentType {
 
     /// The live entries.
     fn published() -> Builder<Self> {
+        <Self as ContentType>::query().filter(Self::is_live())
+    }
+
+    /// Matches the live entries, as [`is_published`](Self::is_published) does.
+    #[must_use]
+    fn is_live() -> Condition {
         let published_at = Self::published_at_column();
 
-        <Self as ContentType>::query()
-            .filter(Self::status_column().eq(Status::Published))
-            .filter(published_at.is_null() | published_at.le(Some(laravel::now().timestamp())))
+        Self::status_column().eq(Status::Published)
+            & (published_at.is_null() | published_at.le(Some(laravel::now().timestamp())))
+    }
+
+    /// Matches the entries that [`publication_state`](Self::publication_state) puts in `state`, or
+    /// `None` for a state this type's entries are never in.
+    #[must_use]
+    fn in_state(state: State) -> Option<Condition> {
+        match state {
+            State::Draft => Some(Self::status_column().eq(Status::Draft)),
+            State::Published => Some(Self::is_live()),
+            State::Scheduled => Self::SCHEDULABLE.then(|| {
+                Self::status_column().eq(Status::Published)
+                    & Self::published_at_column().gt(Some(laravel::now().timestamp()))
+            }),
+        }
     }
 }
 

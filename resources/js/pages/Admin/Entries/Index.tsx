@@ -1,7 +1,9 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
+import { useId, useState } from 'react';
 
 import StatusBadge from '@/components/admin/StatusBadge';
-import type { ContentType, Publication } from '@/components/fields/schema';
+import type { ContentType, Publication, PublicationStatus } from '@/components/fields/schema';
+import Pagination, { type PageLink } from '@/components/Pagination';
 import AdminLayout from '@/layouts/AdminLayout';
 import { formatDate } from '@/lib/date';
 
@@ -16,10 +18,16 @@ interface Row {
 interface Props {
     contentType: ContentType;
     entries: Row[];
+    links: PageLink[];
+    /** The statuses this type's entries can have, none for a type that doesn't publish. */
+    statuses: PublicationStatus[];
+    q: string | null;
+    statusFilter: PublicationStatus | null;
 }
 
-export default function Index({ contentType, entries }: Props) {
+export default function Index({ contentType, entries, links, statuses, q, statusFilter: status }: Props) {
     const { label, plural, adminPath } = contentType;
+    const filtered = q !== null || status !== null;
 
     return (
         <AdminLayout>
@@ -32,8 +40,31 @@ export default function Index({ contentType, entries }: Props) {
                     New {label.toLowerCase()}
                 </Link>
             </div>
+            <Search
+                // Clearing keeps this page mounted, so the key resets the fields to what the address holds.
+                key={`${adminPath}?${q ?? ''}&${status ?? ''}`}
+                adminPath={adminPath}
+                plural={plural}
+                statuses={statuses}
+                q={q}
+                status={status}
+                offersClear={filtered && (entries.length > 0 || links.length > 0)}
+            />
             {entries.length === 0 ? (
-                <p className="mt-6 text-zinc-600">No {plural.toLowerCase()} yet. Start with a new one.</p>
+                <p className="mt-6 text-zinc-600">
+                    {links.length > 0 ? (
+                        'There is nothing on this page.'
+                    ) : filtered ? (
+                        <>
+                            {noMatch(plural.toLowerCase(), q, status)}{' '}
+                            <Link href={adminPath} className="text-zinc-900 underline underline-offset-4">
+                                Clear {q === null ? 'filter' : status === null ? 'search' : 'search and filter'}
+                            </Link>
+                        </>
+                    ) : (
+                        `No ${plural.toLowerCase()} yet. Start with a new one.`
+                    )}
+                </p>
             ) : (
                 <ul className="mt-6 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
                     {entries.map((entry) => (
@@ -55,6 +86,93 @@ export default function Index({ contentType, entries }: Props) {
                     ))}
                 </ul>
             )}
+            <Pagination links={links} />
         </AdminLayout>
+    );
+}
+
+const statusLabels: Record<PublicationStatus, string> = {
+    draft: 'Draft',
+    scheduled: 'Scheduled',
+    published: 'Published',
+};
+
+function noMatch(plural: string, q: string | null, status: PublicationStatus | null) {
+    const kind = status === null ? plural : `${status} ${plural}`;
+
+    return q === null ? `No ${kind}.` : `No ${kind} match “${q}”.`;
+}
+
+const control =
+    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900';
+
+interface SearchProps {
+    adminPath: string;
+    plural: string;
+    statuses: PublicationStatus[];
+    q: string | null;
+    status: PublicationStatus | null;
+    /** Whether the form carries the link back to the whole list, which an empty result has itself. */
+    offersClear: boolean;
+}
+
+/** Searches by visiting the list's address with the search and filter in it, from page one. */
+function Search({ adminPath, plural, statuses, q, status, offersClear }: SearchProps) {
+    const id = useId();
+    const [text, setText] = useState(q ?? '');
+    const [only, setOnly] = useState<string>(status ?? '');
+
+    return (
+        <search>
+            <form
+                className="mt-6 flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    router.get(adminPath, { q: text.trim() || undefined, status: only || undefined });
+                }}
+            >
+                <div className="flex min-w-48 flex-1 flex-col gap-1">
+                    <label htmlFor={`${id}q`} className="text-sm font-medium">
+                        Search {plural.toLowerCase()} by title
+                    </label>
+                    <input
+                        id={`${id}q`}
+                        type="search"
+                        maxLength={255}
+                        value={text}
+                        onChange={(event) => setText(event.target.value)}
+                        className={control}
+                    />
+                </div>
+                {statuses.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                        <label htmlFor={`${id}status`} className="text-sm font-medium">
+                            Status
+                        </label>
+                        <select
+                            id={`${id}status`}
+                            value={only}
+                            onChange={(event) => setOnly(event.target.value)}
+                            className={control}
+                        >
+                            <option value="">All</option>
+                            {statuses.map((value) => (
+                                <option key={value} value={value}>
+                                    {statusLabels[value]}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
+                <button type="submit" className={`${control} font-medium hover:bg-zinc-100`}>
+                    Search
+                </button>
+                {offersClear && (
+                    <Link href={adminPath} className="py-2 text-sm underline underline-offset-4">
+                        Clear
+                    </Link>
+                )}
+            </form>
+        </search>
     );
 }

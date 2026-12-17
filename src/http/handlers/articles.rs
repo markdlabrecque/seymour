@@ -8,7 +8,9 @@ use serde::Serialize;
 use crate::content::fields::{PublicImage, public_image_texts, public_images, published_tag_names, published_targets};
 use crate::content::{Publishable, Status};
 use crate::models::Article;
-use crate::support::escape_like;
+use crate::support::{escape_like, page_links};
+
+const PER_PAGE: u64 = 20;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,28 +39,35 @@ impl From<Article> for Summary {
     }
 }
 
-/// The articles `found` matches, newest first, as a list shows them.
-pub async fn newest(found: Builder<Article>) -> laravel::Result<Vec<Row>> {
-    let found = found
+fn newest_first(found: Builder<Article>) -> Builder<Article> {
+    found
         .order_by(Article::published_at.desc())
         .order_by(Article::id.desc())
-        .get()
-        .await?;
+}
+
+fn row(mut article: Article, image: Option<PublicImage>) -> Row {
+    Row {
+        summary: article.summary.take(),
+        article: Summary::from(article),
+        image,
+    }
+}
+
+/// The articles `found` matches, newest first, as a list shows them.
+pub async fn newest(found: Builder<Article>) -> laravel::Result<Vec<Row>> {
+    let found = newest_first(found).get().await?;
 
     let images = public_images(&found, Article::image_id).await?;
     Ok(found
         .into_iter()
         .zip(images)
-        .map(|(mut article, image)| Row {
-            summary: article.summary.take(),
-            article: Summary::from(article),
-            image,
-        })
+        .map(|(article, image)| row(article, image))
         .collect())
 }
 
 /// `tag` lists the published articles with that published tag, ignoring capitals.
 #[laravel::query]
+#[derive(Serialize)]
 pub struct IndexQuery {
     #[validate(max_length(255))]
     tag: Option<String>,
@@ -74,15 +83,33 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             .filter(col("tags.status").eq(Status::Published));
         found = found.filter(col("articles.id").is_in(tagged));
     }
-    let articles = newest(found).await?;
+    let page = newest_first(found)
+        .paginate(PER_PAGE)
+        .await?
+        .on_each_side(1)
+        .with_path("/articles")
+        .appends(&query);
 
     let title = match &query.tag {
         Some(tag) => format!("Articles tagged “{tag}”"),
         None => "Articles".to_owned(),
     };
-    head::merge(Head::new().title(title));
+    // Each page of the list is canonical for itself, not a copy of page one.
+    let mut head = Head::new().title(title);
+    if page.current_page() > 1 {
+        head = head.canonical_with_query(["tag", "page"]);
+    }
+    head::merge(head);
 
-    Ok(inertia::render("Articles/Index", props! { articles, tag => query.tag }))
+    let images = public_images(page.items(), Article::image_id).await?;
+    let mut images = images.into_iter();
+    let page = page.map(|article| row(article, images.next().flatten()));
+    let links = page_links(&page)?;
+
+    Ok(inertia::render(
+        "Articles/Index",
+        props! { articles => page.into_items(), links, tag => query.tag },
+    ))
 }
 
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {

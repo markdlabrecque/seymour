@@ -1,5 +1,5 @@
 use app::content::fields::{Slug, Text};
-use app::content::{ContentType, Fields};
+use app::content::{ContentType, Fields, State};
 use app::models::{Article, Page, Tag};
 use app::support::RichText;
 use laravel::db::{self, Builder};
@@ -20,6 +20,24 @@ async fn every_content_type_matches_its_table(_app: Application) -> laravel::Res
         "content types and tables disagree:\n{}",
         problems.join("\n")
     );
+    Ok(())
+}
+
+// SEYM-49 ticket 7: `?status=` filters every type that publishes.
+#[laravel::test]
+async fn content_types_that_publish_can_be_filtered(_app: Application) -> laravel::Result<()> {
+    fn check<M: ContentType>(entry: &M) {
+        assert_eq!(
+            M::status_is(State::Draft).is_some(),
+            entry.publication().is_some(),
+            "{}: `status_is` and `publication` disagree on whether it publishes",
+            M::LABEL
+        );
+    }
+
+    check(&Article::factory().create().await?);
+    check(&Page::factory().create().await?);
+    check(&Tag::factory().create().await?);
     Ok(())
 }
 
@@ -51,6 +69,10 @@ impl ContentType for Drifted {
 
     fn query() -> Builder<Self> {
         Self::query()
+    }
+
+    fn title_column() -> Column<Self, String> {
+        Self::slug
     }
 
     fn title(&self) -> &str {
