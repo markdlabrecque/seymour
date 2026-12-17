@@ -2,19 +2,19 @@
 //! folder. They dump through the compose database's container, or `SEYMOUR_DB_CONTAINER`.
 
 use std::fs;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod support;
+
 use app::models::{Article, Media, User};
-use laravel::config::database::Source;
 use laravel::db::{self, Json};
 use laravel::model::{create, update};
 use laravel::storage;
 use laravel::testing::prelude::*;
+use support::{CHECKOUT, database_name, database_url, psql};
 
-const CHECKOUT: &str = env!("CARGO_MANIFEST_DIR");
 const PHOTOGRAPH: &str = "tests/fixtures/sky-800x450.png";
 const PASSWORD: &str = "never-printed-4471";
 
@@ -31,23 +31,9 @@ struct Run {
 
 impl Scratch {
     fn named(test: &str) -> Self {
-        let mut hasher = DefaultHasher::new();
-        CHECKOUT.hash(&mut hasher);
-        let database = format!("seymour_bt_{:016x}_{test}", hasher.finish());
+        let database = database_name("seymour_bt", test);
         let dir = std::env::temp_dir().join(&database);
         Self { database, dir }
-    }
-
-    /// `DATABASE_URL` with the scratch database in place of the developer's.
-    fn url(&self) -> String {
-        let app = app::configure().for_testing(CHECKOUT).create();
-        let database = &app.config().database;
-        let Source::Url(url) = &database.connections[&database.default].source else {
-            unreachable!("DATABASE_URL sets a URL")
-        };
-        let url = url.split('?').next().unwrap_or(url);
-        let (server, _) = url.rsplit_once('/').unwrap_or((url, ""));
-        format!("{server}/{}", self.database)
     }
 
     /// Not `app::testing`, whose numbered test databases roll back what a test writes, so a dump
@@ -55,7 +41,7 @@ impl Scratch {
     fn app(&self) -> Application {
         app::configure()
             .for_testing(&self.dir)
-            .with_env("DATABASE_URL", self.url())
+            .with_env("DATABASE_URL", database_url(&self.database))
             .create()
     }
 
@@ -73,7 +59,7 @@ impl Scratch {
             .current_dir(&self.dir)
             .env("APP_BASE_PATH", &self.dir)
             .env("APP_ENV", "local")
-            .env("DATABASE_URL", self.url())
+            .env("DATABASE_URL", database_url(&self.database))
             .output()?;
         assert!(
             migrated.status.success(),
@@ -101,7 +87,7 @@ impl Scratch {
 
     /// A script as an editor runs it, with every setting pointed into this folder.
     fn script(&self, name: &str) -> Command {
-        let url = self.url();
+        let url = database_url(&self.database);
         let (scheme, rest) = url.split_once("://").unwrap_or(("postgres", &url));
         let (_, server) = rest.rsplit_once('@').unwrap_or(("", rest));
 
@@ -181,46 +167,6 @@ fn run(mut command: Command, input: &str) -> laravel::Result<Run> {
         ok: finished.status.success(),
         output,
     })
-}
-
-fn psql(database: &str, statement: &str) -> String {
-    let container = std::env::var("SEYMOUR_DB_CONTAINER").unwrap_or_else(|_| {
-        let found = Command::new("docker")
-            .args(["compose", "ps", "-q", "postgres"])
-            .current_dir(CHECKOUT)
-            .output()
-            .map(|found| String::from_utf8_lossy(&found.stdout).trim().to_owned());
-        found.unwrap_or_default()
-    });
-    let answered = Command::new("docker")
-        .args([
-            "exec",
-            &container,
-            "psql",
-            "-U",
-            "postgres",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-        ])
-        .args([
-            "-d",
-            database,
-            "-c",
-            "set client_min_messages = warning",
-            "-c",
-            statement,
-        ])
-        .output();
-    let Ok(answered) = answered else {
-        unreachable!("docker is needed for these tests")
-    };
-    assert!(
-        answered.status.success(),
-        "{}",
-        String::from_utf8_lossy(&answered.stderr)
-    );
-    String::from_utf8_lossy(&answered.stdout).trim().to_owned()
 }
 
 /// A published article with an uploaded photograph, as the admin leaves them.
