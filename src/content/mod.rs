@@ -9,6 +9,7 @@ mod fields_list;
 mod pipeline;
 mod publication;
 mod schema;
+pub mod search;
 
 use laravel::db::{Builder, Condition};
 use laravel::model::{Column, Model};
@@ -47,6 +48,10 @@ pub trait ContentType: Model + RouteModel + RouteParam + Serialize {
 
     /// The base query that generic code builds on.
     fn query() -> Builder<Self>;
+
+    /// Whether the admin search also reads the entry's text, which takes the `search` column and
+    /// an arm in each function of the `add_text_search` migration.
+    const SEARCHES_TEXT: bool = false;
 
     /// Every entry, in the order the admin index lists them. The order is total, so that no entry
     /// repeats or goes missing between pages.
