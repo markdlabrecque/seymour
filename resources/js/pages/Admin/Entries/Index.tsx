@@ -13,6 +13,8 @@ interface Row {
     publicUrl: string | null;
     publication: Publication | null;
     updatedAt: string;
+    /** The words around a search's match outside the title, marked where they matched. */
+    extract: { text: string; marked: boolean }[] | null;
 }
 
 interface Props {
@@ -21,11 +23,13 @@ interface Props {
     links: PageLink[];
     /** The statuses this type's entries can have, none for a type that doesn't publish. */
     statuses: PublicationStatus[];
+    /** Whether the search reads the entries' text as well as their titles. */
+    searchesText: boolean;
     q: string | null;
     statusFilter: PublicationStatus | null;
 }
 
-export default function Index({ contentType, entries, links, statuses, q, statusFilter: status }: Props) {
+export default function Index({ contentType, entries, links, statuses, searchesText, q, statusFilter: status }: Props) {
     const { label, plural, adminPath } = contentType;
     const filtered = q !== null || status !== null;
     const { timeZone } = usePage().props;
@@ -49,6 +53,7 @@ export default function Index({ contentType, entries, links, statuses, q, status
                 adminPath={adminPath}
                 plural={plural}
                 statuses={statuses}
+                searchesText={searchesText}
                 q={q}
                 status={status}
                 offersClear={filtered && (entries.length > 0 || links.length > 0)}
@@ -83,6 +88,22 @@ export default function Index({ contentType, entries, links, statuses, q, status
                                     {entry.publicUrl && <>{entry.publicUrl} · </>}updated{' '}
                                     <time dateTime={entry.updatedAt}>{formatDate(entry.updatedAt, timeZone)}</time>
                                 </p>
+                                {entry.extract && (
+                                    <p className="mt-1 text-sm break-words text-zinc-700">
+                                        …
+                                        {entry.extract.map((segment, index) =>
+                                            segment.marked ? (
+                                                // The segments of one extract never move.
+                                                <mark key={index} className="bg-yellow-200 text-inherit">
+                                                    {segment.text}
+                                                </mark>
+                                            ) : (
+                                                segment.text
+                                            ),
+                                        )}
+                                        …
+                                    </p>
+                                )}
                             </div>
                             {entry.publication && (
                                 <div className="flex flex-wrap items-center gap-2">
@@ -128,6 +149,7 @@ interface SearchProps {
     adminPath: string;
     plural: string;
     statuses: PublicationStatus[];
+    searchesText: boolean;
     q: string | null;
     status: PublicationStatus | null;
     /** Whether the form carries the link back to the whole list, which an empty result has itself. */
@@ -135,7 +157,7 @@ interface SearchProps {
 }
 
 /** Searches by visiting the list's address with the search and filter in it, from page one. */
-function Search({ adminPath, plural, statuses, q, status, offersClear }: SearchProps) {
+function Search({ adminPath, plural, statuses, searchesText, q, status, offersClear }: SearchProps) {
     const id = useId();
     const [text, setText] = useState(q ?? '');
     const [only, setOnly] = useState<string>(status ?? '');
@@ -151,7 +173,8 @@ function Search({ adminPath, plural, statuses, q, status, offersClear }: SearchP
             >
                 <div className="flex min-w-48 flex-1 flex-col gap-1">
                     <label htmlFor={`${id}q`} className="text-sm font-medium">
-                        Search {plural.toLowerCase()} by title
+                        Search {plural.toLowerCase()}
+                        {searchesText ? '' : ' by title'}
                     </label>
                     <input
                         id={`${id}q`}

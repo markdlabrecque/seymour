@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+
+use laravel::db;
 use laravel::head::Head;
 use laravel::inertia::{self, Page, props};
+use laravel::model::Model;
 use laravel::prelude::*;
 use laravel::routing::{Bound, Handler};
 use laravel::time::Timestamp;
@@ -7,6 +11,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::content::search::{self, Segment};
 use crate::content::{ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
 use crate::support::page_links;
 
@@ -40,15 +45,17 @@ where
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Row<K> {
-    id: K,
+struct Row {
+    id: u64,
     title: String,
     public_url: Option<String>,
     publication: Option<Publication>,
     updated_at: Timestamp,
+    /// The words around a search's match outside the title.
+    extract: Option<Vec<Segment>>,
 }
 
-/// `q` searches titles, ignoring capitals. `status` narrows a type that publishes.
+/// `q` searches titles, ignoring capitals, and the text of types that have it searched. `status` narrows a type that publishes.
 #[laravel::query]
 #[derive(Serialize)]
 pub struct IndexQuery {
@@ -57,7 +64,7 @@ pub struct IndexQuery {
     status: Option<State>,
 }
 
-pub async fn index<M: ContentType>(Query(mut query): Query<IndexQuery>) -> laravel::Result<Page> {
+pub async fn index<M: ContentType + Model<Key = u64>>(Query(mut query): Query<IndexQuery>) -> laravel::Result<Page> {
     // Dropped here so that a blank search, or a status on a type without one, reaches neither the
     // page links nor the form.
     query.q = query.q.filter(|q| !q.is_empty());
@@ -67,27 +74,50 @@ pub async fn index<M: ContentType>(Query(mut query): Query<IndexQuery>) -> larav
         .collect();
     query.status = query.status.filter(|status| statuses.contains(status));
 
+    let table = M::META.table;
     let mut found = M::admin_index();
     if let Some(q) = &query.q {
-        found = found.filter(M::title_column().contains(q));
+        let in_title = M::title_column().contains(q);
+        found = if M::SEARCHES_TEXT {
+            // Best match first: the title as typed, then by rank, then in the list's usual order.
+            found
+                .filter(in_title | search::matches(table, q))
+                .unordered()
+                .order_by(db::raw!("strpos(lower(title), lower({q})) > 0").desc())
+                .order_by(
+                    db::raw!("ts_rank(search_document({table}, id, search), plainto_tsquery(search_config(), {q}))")
+                        .desc(),
+                )
+                .order_by(M::updated_at_column().desc())
+                .order_by(db::raw!("id").desc())
+        } else {
+            found.filter(in_title)
+        };
     }
     if let Some(status) = query.status.and_then(M::status_is) {
         found = found.filter(status);
     }
 
     let content_type = ContentTypeProps::of::<M>();
-    let page = found
-        .paginate(PER_PAGE)
-        .await?
+    let page = found.paginate(PER_PAGE).await?;
+    let mut extracts = match &query.q {
+        Some(q) if M::SEARCHES_TEXT => {
+            let ids: Vec<u64> = page.items().iter().map(|entry| *M::META.key.get(entry)).collect();
+            search::extracts(table, &ids, q).await?
+        }
+        _ => HashMap::new(),
+    };
+    let page = page
         .on_each_side(1)
         .with_path(content_type.admin_path.clone())
         .appends(&query)
         .map(|entry| Row {
-            id: M::META.key.get(&entry).clone(),
+            id: *M::META.key.get(&entry),
             title: entry.title().to_owned(),
             public_url: entry.public_url(),
             publication: entry.publication(),
             updated_at: entry.updated_at(),
+            extract: extracts.remove(M::META.key.get(&entry)),
         });
     let links = page_links(&page)?;
 
@@ -98,6 +128,7 @@ pub async fn index<M: ContentType>(Query(mut query): Query<IndexQuery>) -> larav
             entries => page.into_items(),
             links,
             statuses,
+            searchesText => M::SEARCHES_TEXT,
             q => query.q,
             // `status` is the shared flash message, which this would replace.
             statusFilter => query.status,
