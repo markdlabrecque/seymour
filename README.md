@@ -1,5 +1,7 @@
 # Seymour
 
+`develop` is the working branch, where changes land. `main` is kept for releases.
+
 ## Local development
 
 Seymour runs its own PostgreSQL in Docker, defined in [compose.yaml](compose.yaml). The container is `seymour-postgres` and it listens on `127.0.0.1:5433`, so it can run next to any other PostgreSQL on 5432. CI uses the same `postgres:18-alpine` image.
