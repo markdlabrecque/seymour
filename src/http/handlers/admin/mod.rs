@@ -1,3 +1,4 @@
+use laravel::auth::Auth;
 use laravel::inertia;
 use laravel::prelude::*;
 use serde::Serialize;
@@ -5,7 +6,7 @@ use serde_json::json;
 
 use crate::content::{ContentType, ContentTypeProps};
 use crate::http::handlers::pages;
-use crate::models::{Article, Page, Tag};
+use crate::models::{Article, Page, Tag, User};
 
 pub mod account;
 pub mod article_preview;
@@ -26,10 +27,22 @@ pub async fn home(query: Query<entries::IndexQuery>) -> laravel::Result<inertia:
 /// What a preview adds to a public page: the bar's link back to the editor, and the public header's
 /// links, which `HandleInertiaRequests` leaves out of admin addresses.
 fn share_preview_props<M: ContentType>(entry: &M) -> laravel::Result<()> {
-    let edit_url = format!("/admin/{}/{}/edit", M::ADMIN_PATH, M::META.key.get(entry));
-
-    inertia::share("preview", json!({ "editUrl": edit_url }))?;
+    inertia::share("preview", json!({ "editUrl": edit_url(entry) }))?;
     inertia::share("siteNav", inertia::lazy(pages::site_nav))?;
+    Ok(())
+}
+
+/// The address of `entry`'s edit form.
+pub fn edit_url<M: ContentType>(entry: &M) -> String {
+    format!("/admin/{}/{}/edit", M::ADMIN_PATH, M::META.key.get(entry))
+}
+
+/// Shares `entry`'s edit address with signed-in editors; signed-out requests must never carry an
+/// admin address.
+pub async fn share_edit_link<M: ContentType>(auth: &Auth<User>, entry: &M) -> laravel::Result<()> {
+    if auth.check().await? {
+        inertia::share("editUrl", edit_url(entry))?;
+    }
     Ok(())
 }
 

@@ -30,6 +30,8 @@ declare module '@inertiajs/core' {
             siteNav?: SiteNavLink[] | null;
             /** Present only on an editor's preview of a public page. */
             preview?: { editUrl: string };
+            /** The shown entry's edit form, only for signed-in editors on a public article or page. */
+            editUrl?: string;
         };
     }
 }

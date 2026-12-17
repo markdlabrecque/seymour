@@ -55,6 +55,7 @@ async fn an_editor_sees_a_draft_article_whole_from_the_edit_page(app: Applicatio
             json!({ "title": "Loaves", "url": "/articles/loaves" }),
         )
         .equals("preview", json!({ "editUrl": edit }))
+        .missing("editUrl")
         .equals("siteNav", json!([{ "label": "About", "href": "/about" }]));
     app.get("/articles/reading-list").await.assert_not_found();
     Ok(())
@@ -95,6 +96,7 @@ async fn an_editor_sees_a_draft_page_from_the_edit_page(app: Application) -> lar
         .equals("body", "<p>Opening soon.</p>")
         .equals("image_texts.0.text", "Come by the side door.")
         .equals("preview", json!({ "editUrl": edit }))
+        .missing("editUrl")
         .equals("siteNav", json!([{ "label": "About", "href": "/about" }]));
     app.get("/visiting").await.assert_not_found();
     Ok(())
