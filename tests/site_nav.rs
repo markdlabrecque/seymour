@@ -8,14 +8,15 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn public_pages_link_the_published_ticked_pages_by_title(app: Application) -> laravel::Result<()> {
+async fn public_pages_link_the_published_ticked_pages_in_menu_order(app: Application) -> laravel::Result<()> {
     create!(Page::factory().published() { title: "Contact", slug: "contact", show_in_nav: true }).await?;
     create!(Page::factory().published() { title: "About us", slug: "about", show_in_nav: true }).await?;
     create!(Page::factory() { title: "Draft", slug: "draft", show_in_nav: true }).await?;
     create!(Page::factory().published() { title: "Unticked", slug: "unticked" }).await?;
+    // New pages go last, whatever their titles.
     let links = json!([
-        { "label": "About us", "href": "/about" },
         { "label": "Contact", "href": "/contact" },
+        { "label": "About us", "href": "/about" },
     ]);
 
     for path in ["/articles", "/about"] {

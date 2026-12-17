@@ -1,6 +1,6 @@
-use laravel::db::{Builder, Condition};
+use laravel::db::{self, Builder, Condition};
 use laravel::head::Head;
-use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, factory, model};
+use laravel::model::{Changes, Column, Faker, HasMany, Hooks, IntoCreate, Relation as _, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::content::fields::{Boolean, HasImageTexts, ImageTexts, Referenceable, RichTextField, Slug, Text};
@@ -9,7 +9,7 @@ use crate::models::PageImageText;
 use crate::routes::web::RESERVED;
 use crate::support::RichText;
 
-#[model]
+#[model(hooks)]
 pub struct Page {
     pub id: u64,
     pub title: String,
@@ -20,6 +20,10 @@ pub struct Page {
     /// Whether `/` shows this page. A partial unique index allows one.
     #[default]
     pub is_front_page: bool,
+    /// The place in the menu, lowest first. A sequence gives a new page, and one shown again, the
+    /// last place, so positions can have gaps.
+    #[default]
+    pub nav_position: i64,
     #[default]
     pub status: Status,
     /// When the page first went live, or will. Unpublishing a live page keeps it, so the slug
@@ -30,6 +34,31 @@ pub struct Page {
 
     #[has_many]
     pub image_texts: HasMany<PageImageText>,
+}
+
+impl Page {
+    /// The pages in the menu, drafts included, in menu order. The front page is left out: the
+    /// site's name already links to it.
+    pub fn in_menu() -> Builder<Self> {
+        Self::query()
+            .filter(Self::show_in_nav.eq(true))
+            .filter(Self::is_front_page.eq(false))
+            .order_by(Self::nav_position.asc())
+            .order_by(Self::id.asc())
+    }
+}
+
+impl Hooks for Page {
+    /// A page shown in navigation again goes last, as a new one does.
+    async fn updating(&mut self, changes: &Changes<Self>) -> laravel::Result<()> {
+        if changes.has(Self::show_in_nav) && self.show_in_nav {
+            self.nav_position = db::query!("SELECT nextval('pages_nav_position_seq')")
+                .scalar::<i64>()
+                .await?
+                .ok_or_else(|| laravel::Error::msg("the menu sequence gave no value"))?;
+        }
+        Ok(())
+    }
 }
 
 impl HasImageTexts for Page {
@@ -49,7 +78,15 @@ impl ContentType for Page {
     const CREATED_MESSAGE: &'static str = "Draft saved.";
     const CREATE_LABEL: &'static str = "Save draft";
     const SEARCHES_TEXT: bool = true;
-    const SYSTEM_COLUMNS: &'static [&'static str] = &["id", "status", "published_at", "created_at", "updated_at"];
+    const MENU: bool = true;
+    const SYSTEM_COLUMNS: &'static [&'static str] = &[
+        "id",
+        "nav_position",
+        "status",
+        "published_at",
+        "created_at",
+        "updated_at",
+    ];
 
     fn fields() -> Fields<Self> {
         Fields::new()

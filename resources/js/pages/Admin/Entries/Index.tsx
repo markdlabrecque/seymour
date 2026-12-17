@@ -19,6 +19,8 @@ interface Row {
 
 interface Props {
     contentType: ContentType;
+    /** Where the menu order is chosen, for a type that has one. */
+    menuPath: string | null;
     entries: Row[];
     links: PageLink[];
     /** The statuses this type's entries can have, none for a type that doesn't publish. */
@@ -29,7 +31,16 @@ interface Props {
     statusFilter: PublicationStatus | null;
 }
 
-export default function Index({ contentType, entries, links, statuses, searchesText, q, statusFilter: status }: Props) {
+export default function Index({
+    contentType,
+    menuPath,
+    entries,
+    links,
+    statuses,
+    searchesText,
+    q,
+    statusFilter: status,
+}: Props) {
     const { label, plural, adminPath } = contentType;
     const filtered = q !== null || status !== null;
     const { timeZone } = usePage().props;
@@ -40,12 +51,22 @@ export default function Index({ contentType, entries, links, statuses, searchesT
         <AdminLayout>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-2xl font-semibold tracking-tight">{plural}</h1>
-                <Link
-                    href={`${adminPath}/create`}
-                    className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
-                >
-                    New {label.toLowerCase()}
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                    {menuPath && (
+                        <Link
+                            href={menuPath}
+                            className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        >
+                            Menu order
+                        </Link>
+                    )}
+                    <Link
+                        href={`${adminPath}/create`}
+                        className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                    >
+                        New {label.toLowerCase()}
+                    </Link>
+                </div>
             </div>
             <Search
                 // Clearing keeps this page mounted, so the key resets the fields to what the address holds.

@@ -124,6 +124,7 @@ pub async fn index<M: ContentType + Model<Key = u64>>(Query(mut query): Query<In
     Ok(inertia::render(
         "Admin/Entries/Index",
         props! {
+            menuPath => M::MENU.then(|| format!("{}/menu", content_type.admin_path)),
             contentType => content_type,
             entries => page.into_items(),
             links,

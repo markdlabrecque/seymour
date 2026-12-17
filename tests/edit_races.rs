@@ -200,3 +200,41 @@ async fn a_save_waits_for_one_in_progress_and_is_then_refused(_app: Application)
     })
     .await
 }
+
+// Issue #108: a move that waited for another must swap with the page's neighbour as it is now.
+#[laravel::test]
+async fn two_menu_moves_at_once_leave_one_clear_order(_app: Application) -> laravel::Result<()> {
+    let scratch = Scratch::create("menu")?;
+    let app = scratch.app();
+    app.scope(async || {
+        let user = User::factory().create().await?;
+        let mut pages = Vec::new();
+        for slug in ["alpha", "bravo", "charlie"] {
+            pages.push(create!(Page::factory() { title: slug, slug, show_in_nav: true }).await?);
+        }
+        let (bravo, charlie) = (&pages[1], &pages[2]);
+        let rival = scratch.rival(&format!(
+            "update pages set nav_position = case id when {} then {} else {} end where id in ({0}, {3})",
+            charlie.id, bravo.nav_position, charlie.nav_position, bravo.id
+        ))?;
+
+        app.put(format!("/admin/pages/menu/{}", bravo.id))
+            .acting_as(&user)
+            .json(json!({ "direction": "up" }))
+            .await
+            .assert_redirect_to("/admin/pages/menu");
+
+        assert!(waited_for(rival), "the move never waited for the rival's");
+        let order: Vec<String> = Page::in_menu().get().await?.into_iter().map(|page| page.slug).collect();
+        assert!(
+            [["alpha", "bravo", "charlie"], ["bravo", "charlie", "alpha"]].contains(&[
+                order[0].as_str(),
+                order[1].as_str(),
+                order[2].as_str()
+            ]),
+            "{order:?}"
+        );
+        Ok(())
+    })
+    .await
+}

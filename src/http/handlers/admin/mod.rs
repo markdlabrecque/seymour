@@ -16,6 +16,7 @@ pub mod entry_options;
 pub mod entry_publication;
 pub mod media;
 pub mod media_entries;
+pub mod page_menu;
 pub mod page_preview;
 
 /// Where editors land after signing in: the article list.

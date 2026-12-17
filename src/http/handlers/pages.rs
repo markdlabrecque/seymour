@@ -70,16 +70,9 @@ pub struct SiteNavLink {
     href: String,
 }
 
-/// The published pages marked "Show in navigation", by title. The front page is left out: the
-/// site's name already links to it.
+/// The published pages of [`Page::in_menu`], in the order editors chose on the Menu screen.
 pub async fn site_nav() -> laravel::Result<Vec<SiteNavLink>> {
-    let pages = Page::published()
-        .filter(Page::show_in_nav.eq(true))
-        .filter(Page::is_front_page.eq(false))
-        .order_by(Page::title.asc())
-        .order_by(Page::id.asc())
-        .get()
-        .await?;
+    let pages = Page::in_menu().filter(Page::is_live()).get().await?;
 
     Ok(pages
         .into_iter()

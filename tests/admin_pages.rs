@@ -156,3 +156,20 @@ async fn a_page_cannot_take_another_pages_slug(app: Application) -> laravel::Res
     assert_eq!(Page::find_or_fail(page.id).await?.slug, "mine");
     Ok(())
 }
+
+#[laravel::test]
+async fn only_the_page_index_links_to_the_menu_order(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/admin/pages")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("menuPath", "/admin/pages/menu");
+    app.get("/admin/articles")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("menuPath", Value::Null);
+    Ok(())
+}
