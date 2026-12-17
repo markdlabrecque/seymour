@@ -138,6 +138,29 @@ async fn a_page_shown_again_goes_last(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+// The front page is out of the menu, so losing that place brings it in as a new page.
+#[laravel::test]
+async fn a_page_that_stops_being_the_front_page_goes_last(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let home =
+        create!(Page::factory().published() { title: "Home", slug: "home", show_in_nav: true, is_front_page: true })
+            .await?;
+    menu_pages(&["Alpha", "Bravo"]).await?;
+    let form = json!({
+        "title": "Home", "slug": "home", "show_in_nav": true, "is_front_page": false,
+        "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Words." }] }] },
+    });
+
+    app.put(format!("/admin/pages/{}", home.id))
+        .acting_as(&user)
+        .json(opened_now::<Page>(home.id, form).await?)
+        .await
+        .assert_redirect();
+
+    assert_eq!(site_nav(&app).await, ["Alpha", "Bravo", "Home"]);
+    Ok(())
+}
+
 #[laravel::test]
 async fn guests_cannot_change_the_order(app: Application) -> laravel::Result<()> {
     let pages = menu_pages(&["Alpha", "Bravo"]).await?;

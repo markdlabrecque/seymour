@@ -48,9 +48,14 @@ pub async fn index() -> laravel::Result<inertia::Page> {
 /// Swaps the page with its neighbour in `direction`. A move past either end changes nothing.
 pub async fn update(Bound(page): Bound<Page>, Valid(input): Valid<MoveInput>) -> laravel::Result<Redirect> {
     db::transaction(async |_| {
-        // A move that waited here reads the order again, in a new statement, so it sees the other
-        // move's result rather than the order from before it.
-        Page::in_menu().lock_for_update().get().await?;
+        // Locked by id, which no move changes, so moves can't deadlock. A move that waited here
+        // then reads the order in a new statement, which sees the other move's result.
+        Page::query()
+            .filter(Page::show_in_nav.eq(true))
+            .order_by(Page::id.asc())
+            .lock_for_update()
+            .get()
+            .await?;
         let menu = Page::in_menu().get().await?;
 
         let at = menu

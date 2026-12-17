@@ -20,8 +20,8 @@ pub struct Page {
     /// Whether `/` shows this page. A partial unique index allows one.
     #[default]
     pub is_front_page: bool,
-    /// The place in the menu, lowest first. A sequence gives a new page, and one shown again, the
-    /// last place, so positions can have gaps.
+    /// The place in the menu, lowest first. A sequence gives a page new to the menu the last
+    /// place, so positions can have gaps.
     #[default]
     pub nav_position: i64,
     #[default]
@@ -49,9 +49,11 @@ impl Page {
 }
 
 impl Hooks for Page {
-    /// A page shown in navigation again goes last, as a new one does.
+    /// A page that enters the menu goes last, as a new one does: one ticked again, or one that
+    /// stops being the front page.
     async fn updating(&mut self, changes: &Changes<Self>) -> laravel::Result<()> {
-        if changes.has(Self::show_in_nav) && self.show_in_nav {
+        let entered = changes.has(Self::show_in_nav) || changes.has(Self::is_front_page);
+        if entered && self.show_in_nav && !self.is_front_page {
             self.nav_position = db::query!("SELECT nextval('pages_nav_position_seq')")
                 .scalar::<i64>()
                 .await?
