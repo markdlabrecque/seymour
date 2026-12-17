@@ -13,7 +13,7 @@ use laravel::db::{self, Json};
 use laravel::model::{create, update};
 use laravel::storage;
 use laravel::testing::prelude::*;
-use support::{CHECKOUT, database_name, database_url, psql};
+use support::{CHECKOUT, database_name, database_url, drop_database, psql};
 
 const PHOTOGRAPH: &str = "tests/fixtures/sky-800x450.png";
 const PASSWORD: &str = "never-printed-4471";
@@ -77,7 +77,7 @@ impl Scratch {
             } else {
                 format!("{name}{suffix}")
             };
-            psql("postgres", &format!("drop database if exists {database} with (force)"));
+            drop_database(&database);
         }
     }
 

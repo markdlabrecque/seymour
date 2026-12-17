@@ -14,7 +14,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
-use support::{CHECKOUT, database_container, database_name, database_url, psql};
+use support::{CHECKOUT, database_container, database_name, database_url, drop_database, psql};
 
 const NODE: &str = "26.14.0";
 const DAY: Duration = Duration::from_hours(24);
@@ -215,10 +215,7 @@ impl Site {
     }
 
     fn remove(&self) {
-        psql(
-            "postgres",
-            &format!("drop database if exists {} with (force)", self.database),
-        );
+        drop_database(&self.database);
         let _ = fs::remove_dir_all(&self.root);
     }
 }

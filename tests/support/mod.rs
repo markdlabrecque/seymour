@@ -39,6 +39,25 @@ pub fn database_container() -> String {
 }
 
 pub fn psql(database: &str, statement: &str) -> String {
+    match try_psql(database, statement) {
+        Ok(answer) => answer,
+        Err(why) => unreachable!("{why}"),
+    }
+}
+
+/// Never panics: in a `Drop` that a failed test is unwinding through, that would abort every test.
+#[expect(
+    clippy::print_stderr,
+    reason = "a cleanup that failed has only the test's output to say so"
+)]
+pub fn drop_database(database: &str) {
+    let statement = format!("drop database if exists {database} with (force)");
+    if let Err(why) = try_psql("postgres", &statement) {
+        eprintln!("could not drop the scratch database {database}: {why}");
+    }
+}
+
+fn try_psql(database: &str, statement: &str) -> Result<String, String> {
     let answered = Command::new("docker")
         .args([
             "exec",
@@ -58,14 +77,10 @@ pub fn psql(database: &str, statement: &str) -> String {
             "-c",
             statement,
         ])
-        .output();
-    let Ok(answered) = answered else {
-        unreachable!("docker is needed for these tests")
-    };
-    assert!(
-        answered.status.success(),
-        "{}",
-        String::from_utf8_lossy(&answered.stderr)
-    );
-    String::from_utf8_lossy(&answered.stdout).trim().to_owned()
+        .output()
+        .map_err(|error| format!("docker is needed for these tests: {error}"))?;
+    if !answered.status.success() {
+        return Err(String::from_utf8_lossy(&answered.stderr).trim().to_owned());
+    }
+    Ok(String::from_utf8_lossy(&answered.stdout).trim().to_owned())
 }
