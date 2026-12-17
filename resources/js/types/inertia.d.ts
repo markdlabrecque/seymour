@@ -20,6 +20,8 @@ declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
             name: string;
+            /** The site's IANA time zone (`SITE_TIMEZONE`), so server and browser show a moment on the same day. */
+            timeZone: string;
             status: string | null;
             auth: { user: SharedUser | null };
             /** One link per content type, then the media library, for signed-in editors. */

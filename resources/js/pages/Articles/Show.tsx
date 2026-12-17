@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 
 import ImageTextRows, { type ImageText } from '@/components/ImageTextRows';
 import SiteLayout from '@/layouts/SiteLayout';
@@ -22,6 +22,8 @@ interface Props {
 const imageSizes = '(min-width: 42rem) 39rem, (min-width: 40rem) calc(100vw - 3rem), calc(100vw - 2rem)';
 
 export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticle, image, image_texts: rows }: Props) {
+    const { timeZone } = usePage().props;
+
     return (
         <SiteLayout>
             <article>
@@ -29,12 +31,12 @@ export default function Show({ article, bodyHtml, tags, updatedOn, relatedArticl
                     <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{article.title}</h1>
                     {article.publishedAt && (
                         <p className="mt-2 text-sm text-zinc-500">
-                            <time dateTime={article.publishedAt}>{formatDate(article.publishedAt)}</time>
+                            <time dateTime={article.publishedAt}>{formatDate(article.publishedAt, timeZone)}</time>
                         </p>
                     )}
                     {updatedOn && (
                         <p className="mt-1 text-sm text-zinc-500">
-                            Updated <time dateTime={updatedOn}>{formatDate(updatedOn)}</time>
+                            Updated <time dateTime={updatedOn}>{formatDate(updatedOn, timeZone)}</time>
                         </p>
                     )}
                     {tags.length > 0 && (

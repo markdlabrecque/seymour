@@ -44,6 +44,8 @@ npm run dev                          # server, queue worker and Vite, at http://
 
 The site's name in page titles and link previews comes from `APP_NAME`. If your `.env` still has `APP_NAME=Laravel`, change it to `APP_NAME=Seymour`.
 
+Published dates show their day in the site's time zone, `SITE_TIMEZONE` (an IANA name such as `Europe/London`). Left empty, it is the server's own zone, or UTC when that can't be read. An unknown name stops the app at start.
+
 Use `laravel <command>` in place of `cargo run -- <command>` if you have the `laravel` CLI installed. Without a `.env`, the app assumes production and `migrate` refuses to run.
 
 `scripts/check` and `cargo test` use the same PostgreSQL. Tests run in numbered databases alongside `laravel`, named `laravel_<checkout>_N`, where `<checkout>` is a hash of the checkout's path. Two worktrees can therefore run their tests at the same time.
