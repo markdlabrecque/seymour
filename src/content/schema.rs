@@ -130,7 +130,7 @@ mod tests {
     use crate::content::AnyField;
     use crate::content::fields::{
         BooleanConfig, DateConfig, ImageTextConfig, MediaConfig, ReferenceConfig, RichTextConfig, SlugConfig,
-        TagsConfig, TextConfig,
+        StoredTag, TagsConfig, TextConfig,
     };
     use crate::models::{Article, Page, Tag};
 
@@ -173,6 +173,7 @@ mod tests {
 
         let mut blocks = vec![header, format!("export const FIELD_SCHEMA_VERSION = {SCHEMA_VERSION};")];
         blocks.extend(kinds.iter().map(|(_, _, decl)| format!("export {decl}")));
+        blocks.push(format!("export {}", StoredTag::decl(&config)));
         blocks.push(format!("export {}", FieldSchema::<()>::decl(&config)));
         blocks.push(format!("export type FieldSchema =\n{};", members.join("\n")));
         blocks.push("export type PublicationStatus = 'draft' | 'scheduled' | 'published';".to_owned());

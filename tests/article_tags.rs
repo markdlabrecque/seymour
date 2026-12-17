@@ -6,7 +6,7 @@ use std::future::{Future, ready};
 use std::sync::{Arc, Mutex};
 
 use app::content::fields::Text;
-use app::content::fields::tag_names;
+use app::content::fields::stored_tags;
 use app::content::{BoxFuture, FieldConfig};
 use app::content::{ContentType, Fields, LinkedField, LinkedWrite};
 use app::models::{Article, Tag, User};
@@ -26,7 +26,28 @@ fn input(title: &str, slug: &str, tags: &Value) -> Value {
 }
 
 async fn tags_of(article: &Article) -> laravel::Result<Vec<String>> {
-    Ok(tag_names(&[article.id]).await?.remove(&article.id).unwrap_or_default())
+    let tags = stored_tags(&[article.id]).await?.remove(&article.id);
+    Ok(tags.unwrap_or_default().into_iter().map(|tag| tag.name).collect())
+}
+
+/// The tags with these names as the form and its suggestions hold them.
+async fn held(names: &[&str]) -> laravel::Result<Value> {
+    let mut tags = Vec::new();
+    for name in names {
+        let tag = Tag::query().filter(Tag::name.eq(*name)).first_or_fail().await?;
+        tags.push(json!({ "id": tag.id, "name": name }));
+    }
+    Ok(json!(tags))
+}
+
+async fn rename(app: &Application, user: &User, from: &str, to: &str) -> laravel::Result<()> {
+    let tag = Tag::query().filter(Tag::name.eq(from)).first_or_fail().await?;
+    app.put(format!("/admin/tags/{}", tag.id))
+        .acting_as(user)
+        .json(opened_now::<Tag>(tag.id, json!({ "name": to })).await?)
+        .await
+        .assert_redirect_to(format!("/admin/tags/{}/edit", tag.id));
+    Ok(())
 }
 
 async fn tag_rows() -> laravel::Result<Vec<String>> {
@@ -58,7 +79,7 @@ async fn tags_save_change_and_clear(app: Application) -> laravel::Result<()> {
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("entry.values.tags", json!(["garden", "winter"]));
+        .equals("entry.values.tags", held(&["garden", "winter"]).await?);
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
@@ -184,7 +205,13 @@ async fn limits_are_refused_at_the_field(app: Application) -> laravel::Result<()
     let eleven: Vec<String> = (1..=11).map(|number| format!("tag {number}")).collect();
     let ten = &eleven[..10];
 
-    for tags in [json!(eleven), json!(["x".repeat(51)]), json!("garden"), json!([7])] {
+    for tags in [
+        json!(eleven),
+        json!(["x".repeat(51)]),
+        json!("garden"),
+        json!([7]),
+        json!([{ "id": 1 }]),
+    ] {
         app.post("/admin/articles")
             .acting_as(&user)
             .json(input("Limits", "limits", &tags))
@@ -241,12 +268,12 @@ async fn suggestions_list_the_most_used_tags_first_drafts_included(app: Applicat
         .header("Accept", "application/json")
         .acting_as(&user)
         .await
-        .assert_exact_json(json!(["frost", "garden", "gardening", "unused"]));
+        .assert_exact_json(held(&["frost", "garden", "gardening", "unused"]).await?);
     app.get("/admin/articles/tags?q=GARD")
         .header("Accept", "application/json")
         .acting_as(&user)
         .await
-        .assert_exact_json(json!(["garden", "gardening"]));
+        .assert_exact_json(held(&["garden", "gardening"]).await?);
     app.get("/admin/articles/tags?q=%25")
         .header("Accept", "application/json")
         .acting_as(&user)
@@ -363,13 +390,8 @@ async fn renaming_a_tag_reaches_every_article_and_its_list(app: Application) -> 
             .await;
         articles.push(article);
     }
-    let tag = Tag::query().first_or_fail().await?;
 
-    app.put(format!("/admin/tags/{}", tag.id))
-        .acting_as(&user)
-        .json(opened_now::<Tag>(tag.id, json!({ "name": "gardening" })).await?)
-        .await
-        .assert_redirect_to(format!("/admin/tags/{}/edit", tag.id));
+    rename(&app, &user, "gardning", "gardening").await?;
 
     for article in &articles {
         assert_eq!(tags_of(article).await?, ["gardening"]);
@@ -386,6 +408,74 @@ async fn renaming_a_tag_reaches_every_article_and_its_list(app: Application) -> 
         .await
         .assert_inertia()
         .equals("tags", json!(["gardening"]));
+    Ok(())
+}
+
+/// A rename doesn't change the article, so the older form isn't refused. It must not undo the rename.
+#[laravel::test]
+async fn a_form_opened_before_a_rename_saves_the_renamed_tag(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(input("Winter list", "winter-list", &json!(["winter", "reading"])))
+        .await
+        .assert_redirect();
+    let article = Article::query().first_or_fail().await?;
+    let path = format!("/admin/articles/{}", article.id);
+    let page = app.get(format!("{path}/edit")).acting_as(&user).await.assert_inertia();
+    let opened = page.prop("entry.values.tags").cloned().unwrap_or_default();
+
+    rename(&app, &user, "reading", "books").await?;
+    let mut form = input("Winter list", "winter-list", &opened);
+    form["updated_at"] = serde_json::to_value(article.updated_at)?;
+    app.put(&path).acting_as(&user).json(form).await.assert_redirect();
+
+    assert_eq!(tags_of(&article).await?, ["winter", "books"]);
+    assert_eq!(tag_rows().await?, ["winter", "books"]);
+    assert_eq!(
+        Article::find_or_fail(article.id).await?.updated_at,
+        article.updated_at,
+        "neither the rename nor the save edited the article"
+    );
+
+    let mut tags = opened;
+    if let Value::Array(tags) = &mut tags {
+        tags.push(json!("Books"));
+    }
+    app.put(&path)
+        .acting_as(&user)
+        .json(opened_now::<Article>(article.id, input("Winter list", "winter-list", &tags)).await?)
+        .await
+        .assert_redirect();
+    assert_eq!(
+        tags_of(&article).await?,
+        ["winter", "books"],
+        "typing the new name beside the old one links the tag once"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_tag_picked_before_a_rename_is_saved_under_its_new_name(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    create!(Tag { name: "reading" }).await?;
+    let picked: Value = app
+        .get("/admin/articles/tags?q=read")
+        .header("Accept", "application/json")
+        .acting_as(&user)
+        .await
+        .json();
+
+    rename(&app, &user, "reading", "books").await?;
+    app.post("/admin/articles")
+        .acting_as(&user)
+        .json(input("Winter list", "winter-list", &picked))
+        .await
+        .assert_redirect();
+
+    let article = Article::query().first_or_fail().await?;
+    assert_eq!(tags_of(&article).await?, ["books"]);
+    assert_eq!(tag_rows().await?, ["books"]);
     Ok(())
 }
 
@@ -479,11 +569,11 @@ async fn three_articles_tags_load_in_one_query(_app: Application) -> laravel::Re
         }
     });
 
-    let names = tag_names(&ids).await?;
+    let tags = stored_tags(&ids).await?;
 
-    assert_eq!(names[&ids[0]], ["garden"]);
-    assert_eq!(names[&ids[1]], ["frost"]);
-    assert_eq!(names[&ids[2]], ["winter"]);
+    assert_eq!(tags[&ids[0]][0].name, "garden");
+    assert_eq!(tags[&ids[1]][0].name, "frost");
+    assert_eq!(tags[&ids[2]][0].name, "winter");
     let queries = queries.lock().map_or_default(|log| log.clone());
     assert_eq!(queries.len(), 1, "{queries:#?}");
     Ok(())

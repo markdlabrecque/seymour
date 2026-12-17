@@ -56,7 +56,7 @@ class BlockedStorage extends MemoryStorage {
 const values = {
     title: 'Winter reading list, second draft',
     body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Something long.' }] }] },
-    tags: ['winter', 'reading'],
+    tags: [{ id: 2, name: 'winter' }, 'reading'],
     image_texts: [{ image_id: 1, text: 'The hills stayed where they were.' }],
 };
 
@@ -135,14 +135,14 @@ describe('browser copies of unsaved writing', () => {
 
     it('knows a copy of what is already saved, whatever order its keys are in', () => {
         const reordered = {
-            tags: ['winter', 'reading'],
+            tags: [{ name: 'winter', id: 2 }, 'reading'],
             image_texts: [{ text: 'The hills stayed where they were.', image_id: 1 }],
             body: values.body,
             title: values.title,
         };
 
         expect(sameValues(values, reordered)).toBe(true);
-        expect(sameValues(values, { ...reordered, tags: ['reading', 'winter'] })).toBe(false);
+        expect(sameValues(values, { ...reordered, tags: ['reading', { id: 2, name: 'winter' }] })).toBe(false);
         expect(sameValues(values, { ...reordered, title: 'Winter reading list' })).toBe(false);
     });
 });

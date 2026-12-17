@@ -41,6 +41,8 @@ holder: string, maxRows: number, maxLength: number, };
 
 export type TagsConfig = { suggestionsUrl: string, maxTags: number, maxLength: number, };
 
+export type StoredTag = { id: number, name: string, };
+
 export type FieldSchemaOf<C> = { name: string, label: string, required: boolean, initial: unknown, config: C, };
 
 export type FieldSchema =
