@@ -23,6 +23,7 @@ import { ImagePicker } from '@/components/fields/MediaWidget';
 
 import { ImageNode, isAllowedHref, richTextExtensions, storedJson } from './extensions';
 import { isLinkSearch, linkShortcut, linkTo } from './link';
+import { textPaste } from './markdown';
 import { cleanPastedHtml, droppedImagesMessage, transferredFiles } from './paste';
 import PastedImageUpload from './PastedImageUpload';
 import RichTextImage, { type ImageOptions } from './RichTextImage';
@@ -67,6 +68,7 @@ export default function RichTextEditor({
     const [linking, setLinking] = useState(false);
     const [picking, setPicking] = useState(false);
     const linkFieldId = `${id}-link`;
+    const [asText] = useState(textPaste);
 
     /** Handles a paste or drop of files, and leaves one of text to the editor. */
     function takeFiles(data: DataTransfer | null, pos: number) {
@@ -122,11 +124,12 @@ export default function RichTextEditor({
                 setNotice(cleaned.droppedImages > 0 ? droppedImagesMessage(cleaned.droppedImages) : '');
                 return cleaned.html;
             },
-            transformPastedText: (text) => {
+            transformPastedText: (text, plain) => {
                 setNotice('');
-                return text;
+                return asText.transformPastedText(text, plain);
             },
-            handlePaste: (view, event) => takeFiles(event.clipboardData, view.state.selection.from),
+            handlePaste: (view, event, slice) =>
+                takeFiles(event.clipboardData, view.state.selection.from) || asText.handlePaste(view, event, slice),
             handleDrop: (view, event) => {
                 // A drag that began in the editor moves what it holds, whatever files the browser adds to it.
                 if (view.dragging) return false;
