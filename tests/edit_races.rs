@@ -12,7 +12,7 @@ use app::models::{Article, Page, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
-use support::{CHECKOUT, database_container, database_name, database_url, psql};
+use support::{CHECKOUT, database_container, database_name, database_url, drop_database, psql};
 
 const BODY: &str = r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Words."}]}]}"#;
 
@@ -26,7 +26,7 @@ impl Scratch {
         let scratch = Self {
             database: database_name("seymour_er", test),
         };
-        scratch.drop_database();
+        drop_database(&scratch.database);
         psql("postgres", &format!("create database {}", scratch.database));
         let migrated = Command::new(env!("CARGO_BIN_EXE_seymour"))
             .arg("migrate")
@@ -87,18 +87,11 @@ impl Scratch {
             seen && committed && rival.wait().is_ok_and(|status| status.success())
         }))
     }
-
-    fn drop_database(&self) {
-        psql(
-            "postgres",
-            &format!("drop database if exists {} with (force)", self.database),
-        );
-    }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        self.drop_database();
+        drop_database(&self.database);
     }
 }
 
