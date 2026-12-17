@@ -126,7 +126,7 @@ async fn a_page_preview_draws_the_held_edits_and_keeps_none_of_them(app: Applica
     let _disk = storage::fake("public")?;
     let user = User::factory().create().await?;
     let media = Media::factory().create().await?;
-    let page = create!(Page::factory().published() { title: "About", slug: "about" }).await?;
+    let page = create!(Page::factory().published() { title: "About", slug: "about", show_in_nav: true }).await?;
     hold(
         &app,
         &user,
@@ -135,6 +135,7 @@ async fn a_page_preview_draws_the_held_edits_and_keeps_none_of_them(app: Applica
         json!({
             "title": "About us",
             "slug": "about",
+            "show_in_nav": true,
             "body": document(&[paragraph("Hello.")]),
             "image_texts": [{ "image_id": media.id, "text": "The shop" }],
         }),
@@ -149,6 +150,7 @@ async fn a_page_preview_draws_the_held_edits_and_keeps_none_of_them(app: Applica
         .assert_inertia()
         .component("Pages/Show")
         .equals("title", "About us")
+        .equals("siteNav.0.label", "About us")
         .equals("image_texts.0.text", "The shop")
         .equals("preview.held", true);
 

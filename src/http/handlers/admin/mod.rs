@@ -48,6 +48,8 @@ async fn preview<M: ContentType, T>(
         .scope(async |_| {
             let seen = content::version(&entry).await?;
             Fields::<M>::save(overlay.values, &mut entry, seen).await?;
+            // Read here because the lazy prop is worked out after the rollback, without the edits.
+            inertia::share("siteNav", pages::site_nav().await?)?;
             render(entry).await
         })
         .await;
