@@ -1,5 +1,6 @@
 //! Issue #54: a page has rows, each an image from the library, plain text, or both.
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
 use app::content::Fields;
@@ -18,12 +19,13 @@ fn input(page: &Page, rows: &Value) -> Value {
     })
 }
 
-async fn save(app: &Application, user: &User, page: &Page, rows: Value) {
+async fn save(app: &Application, user: &User, page: &Page, rows: Value) -> laravel::Result<()> {
     app.put(format!("/admin/pages/{}", page.id))
         .acting_as(user)
-        .json(input(page, &rows))
+        .json(opened_now::<Page>(page.id, input(page, &rows)).await?)
         .await
         .assert_redirect();
+    Ok(())
 }
 
 async fn stored(page: &Page) -> laravel::Result<Vec<(u64, Option<u64>, Option<String>)>> {
@@ -62,7 +64,7 @@ async fn rows_save_reorder_and_clear_in_the_editors_order(app: Application) -> l
             { "image_id": media.id, "text": null },
         ]),
     )
-    .await;
+    .await?;
     assert_eq!(
         stored(&page).await?,
         [
@@ -89,7 +91,7 @@ async fn rows_save_reorder_and_clear_in_the_editors_order(app: Application) -> l
             { "image_id": media.id, "text": "first line\nsecond line" },
         ]),
     )
-    .await;
+    .await?;
     let image = json!({ "url": url, "alt": "A red boat", "width": 1600, "height": 1200, "srcset": null });
     app.get(&public).await.assert_inertia().equals(
         "image_texts",
@@ -99,7 +101,7 @@ async fn rows_save_reorder_and_clear_in_the_editors_order(app: Application) -> l
         ]),
     );
 
-    save(&app, &user, &page, json!([])).await;
+    save(&app, &user, &page, json!([])).await?;
     assert_eq!(stored(&page).await?, []);
     app.get(&public).await.assert_inertia().equals("image_texts", json!([]));
     Ok(())
@@ -122,7 +124,7 @@ async fn deleting_media_empties_the_image_of_each_row_and_keeps_the_rest(app: Ap
             { "image_id": other.id, "text": null },
         ]),
     )
-    .await;
+    .await?;
 
     // Only rows use the file, and the page is named once however many of them do.
     app.get(format!("/admin/media/{}/entries", media.id))
@@ -163,7 +165,7 @@ async fn deleting_media_empties_the_image_of_each_row_and_keeps_the_rest(app: Ap
             { "image_id": other.id, "text": null },
         ]),
     )
-    .await;
+    .await?;
     assert_eq!(
         stored(&page).await?,
         [row(0, None, Some("kept words")), row(1, Some(other.id), None)]
@@ -177,7 +179,7 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
     let user = User::factory().create().await?;
     let media = Media::factory().create().await?;
     let mut page = create!(Page::factory() { title: "Before" }).await?;
-    save(&app, &user, &page, json!([{ "image_id": null, "text": "old words" }])).await;
+    save(&app, &user, &page, json!([{ "image_id": null, "text": "old words" }])).await?;
 
     let mut changed = input(&page, &json!([{ "image_id": media.id, "text": "new words" }]));
     changed["title"] = json!("After");
@@ -188,7 +190,8 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
         .await
         .assert_redirect();
 
-    assert!(checked.update(&mut page).await.is_err());
+    let opened = page.updated_at;
+    assert!(checked.update(&mut page, opened).await.is_err());
 
     assert_eq!(Page::find_or_fail(page.id).await?.title, "Before");
     assert_eq!(stored(&page).await?, [row(0, None, Some("old words"))]);
@@ -199,13 +202,15 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
 async fn bad_rows_are_refused_at_their_own_cells(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let page = Page::factory().create().await?;
-    save(&app, &user, &page, json!([{ "image_id": null, "text": "kept" }])).await;
-    let refused = async |rows: Value| {
-        app.put(format!("/admin/pages/{}", page.id))
+    save(&app, &user, &page, json!([{ "image_id": null, "text": "kept" }])).await?;
+    let refused = async |rows: Value| -> laravel::Result<_> {
+        let body = opened_now::<Page>(page.id, input(&page, &rows)).await?;
+        Ok(app
+            .put(format!("/admin/pages/{}", page.id))
             .acting_as(&user)
             .header("Accept", "application/json")
-            .json(input(&page, &rows))
-            .await
+            .json(body)
+            .await)
     };
 
     // The paths count the rows as they were sent, the blank one among them.
@@ -214,7 +219,7 @@ async fn bad_rows_are_refused_at_their_own_cells(app: Application) -> laravel::R
         { "image_id": 999_999, "text": "x" },
         { "image_id": null, "text": "x".repeat(2001) },
     ]))
-    .await
+    .await?
     .assert_invalid_messages(&[
         ("image_texts.1.image_id", "The selected image is invalid."),
         (
@@ -223,10 +228,10 @@ async fn bad_rows_are_refused_at_their_own_cells(app: Application) -> laravel::R
         ),
     ]);
     refused(json!([{ "image_id": null, "text": "x", "caption": "no" }]))
-        .await
+        .await?
         .assert_invalid_messages(&[("image_texts.0", "The images and text field is invalid.")]);
     refused((0..31).map(|_| json!({ "image_id": null, "text": "x" })).collect())
-        .await
+        .await?
         .assert_invalid_messages(&[(
             "image_texts",
             "The images and text field must not have more than 30 items.",
@@ -239,7 +244,7 @@ async fn bad_rows_are_refused_at_their_own_cells(app: Application) -> laravel::R
         &page,
         json!([{ "image_id": null, "text": "x".repeat(2000) }]),
     )
-    .await;
+    .await?;
     assert_eq!(stored(&page).await?, [row(0, None, Some(&"x".repeat(2000)))]);
     Ok(())
 }
@@ -254,7 +259,7 @@ async fn a_save_that_changes_only_rows_moves_the_edited_time(app: Application) -
         .await?;
     let page = Page::find_or_fail(id).await?;
 
-    save(&app, &user, &page, json!([{ "image_id": null, "text": "new" }])).await;
+    save(&app, &user, &page, json!([{ "image_id": null, "text": "new" }])).await?;
 
     assert!(Page::find_or_fail(id).await?.updated_at > page.updated_at);
     Ok(())
@@ -303,7 +308,7 @@ async fn the_uploaded_file_name_never_reaches_the_page(app: Application) -> lara
     let user = User::factory().create().await?;
     let media = create!(Media::factory() { original_name: Some("IMG_private-harbour-4417.png".to_owned()) }).await?;
     let page = create!(Page::factory().published() { title: "Harbour" }).await?;
-    save(&app, &user, &page, json!([{ "image_id": media.id, "text": "Boats" }])).await;
+    save(&app, &user, &page, json!([{ "image_id": media.id, "text": "Boats" }])).await?;
 
     let response = app.get(format!("/{}", page.slug)).await;
     response.assert_ok();

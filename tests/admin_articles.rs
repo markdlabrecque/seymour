@@ -1,5 +1,6 @@
 use app::models::{Article, Status, Tag, User};
 use app::support::RichText;
+use app::testing::opened_now;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -157,7 +158,13 @@ async fn editors_can_update_a_draft_keeping_its_own_slug(app: Application) -> la
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(json!({ "title": "Renamed", "slug": "mine", "body": paragraph("New body") }))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                json!({ "title": "Renamed", "slug": "mine", "body": paragraph("New body") }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect_to(format!("/admin/articles/{}/edit", article.id));
 
@@ -175,7 +182,13 @@ async fn an_update_cannot_take_another_articles_slug(app: Application) -> larave
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "theirs", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                json!({ "title": "Title", "slug": "theirs", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_invalid(&["slug"]);
 
@@ -264,7 +277,13 @@ async fn editors_can_set_change_and_clear_the_updated_date(app: Application) -> 
     ] {
         app.put(format!("/admin/articles/{}", article.id))
             .acting_as(&user)
-            .json(json!({ "title": "Dated", "slug": "dated", "body": paragraph("Text."), "updated_on": submitted }))
+            .json(
+                opened_now::<Article>(
+                    article.id,
+                    json!({ "title": "Dated", "slug": "dated", "body": paragraph("Text."), "updated_on": submitted }),
+                )
+                .await?,
+            )
             .await
             .assert_redirect();
 

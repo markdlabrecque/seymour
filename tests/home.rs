@@ -1,6 +1,7 @@
 //! Issue #59: `/` shows the page ticked "Use as front page" while it is published, then the newest
 //! articles. A miss gets the error page.
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use app::models::{Article, Media, Page, Status, User};
@@ -68,13 +69,19 @@ async fn the_front_page_shows_the_chosen_page_only_while_it_is_published(app: Ap
     let page = create!(Page::factory() { title: "Welcome", slug: "welcome", body, is_front_page: true }).await?;
     app.put(format!("/admin/pages/{}", page.id))
         .acting_as(&user)
-        .json(json!({
-            "title": "Welcome",
-            "slug": "welcome",
-            "body": paragraph("Hello <there>"),
-            "is_front_page": true,
-            "image_texts": [{ "image_id": null, "text": "Come in." }],
-        }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({
+                    "title": "Welcome",
+                    "slug": "welcome",
+                    "body": paragraph("Hello <there>"),
+                    "is_front_page": true,
+                    "image_texts": [{ "image_id": null, "text": "Come in." }],
+                }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
     let publication = format!("/admin/pages/{}/publication", page.id);
@@ -160,7 +167,7 @@ async fn a_second_front_page_is_refused_naming_the_current_one(app: Application)
         .assert_invalid_messages(&[("is_front_page", message)]);
     app.put(format!("/admin/pages/{}", other.id))
         .acting_as(&user)
-        .json(form("About", "about", true))
+        .json(opened_now::<Page>(other.id, form("About", "about", true)).await?)
         .await
         .assert_invalid_messages(&[("is_front_page", message)]);
     assert!(!Page::find_or_fail(other.id).await?.is_front_page);
@@ -173,7 +180,7 @@ async fn a_second_front_page_is_refused_naming_the_current_one(app: Application)
     ] {
         app.put(format!("/admin/pages/{id}"))
             .acting_as(&user)
-            .json(form(title, slug, ticked))
+            .json(opened_now::<Page>(id, form(title, slug, ticked)).await?)
             .await
             .assert_redirect();
     }

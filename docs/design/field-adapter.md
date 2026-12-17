@@ -251,7 +251,7 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 
 `Reference` and `Media` show why storage stays per column. A foreign key with `constrained()` keeps the reference honest, and a JSON blob can't do that.
 
-**Linked fields.** `Field` is bound to one column of the entry's row. A tag list has no column: it lives in other tables, so it implements `LinkedField` instead and is added with `Fields::add_linked`. The pipeline decodes it like any field, but it saves it after the row, in the same transaction (`Decoded::create` and `Decoded::update` open one only when a linked field is present), so an error from the link save undoes the row. `Decoded::update` also compares what each linked field loads before and after the save, and moves `updated_at` when that is all that changed, so a linked field gets this without code of its own. The edit form calls `Fields::entry`, which asks a linked field to `load` its value for the entry; `load` takes a slice of entries so a caller with many entries pays one query. Use a column field when one value fits a column and a foreign key can't help, a linked field when the value is a set of rows that other pages list or rename.
+**Linked fields.** `Field` is bound to one column of the entry's row. A tag list has no column: it lives in other tables, so it implements `LinkedField` instead and is added with `Fields::add_linked`. The pipeline decodes it like any field, but it saves it after the row, in the same transaction (`Decoded::create` opens one only when a linked field is present; `Decoded::update` always does, Section 4.6), so an error from the link save undoes the row. `Decoded::update` also compares what each linked field loads before and after the save, and moves `updated_at` when that is all that changed, so a linked field gets this without code of its own. The edit form calls `Fields::entry`, which asks a linked field to `load` its value for the entry; `load` takes a slice of entries so a caller with many entries pays one query. Use a column field when one value fits a column and a foreign key can't help, a linked field when the value is a set of rows that other pages list or rename.
 
 **An article's summary** is `Text::optional(Article::summary)` with at most 300 characters and `.multiline()`, listed after the slug. The list shows it under the title. It is also the article page's description; without one, the description is `RichText::excerpt` of the body, at most 160 characters.
 
@@ -283,7 +283,8 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
   "entry": {
     "id": 7,
     "values": { "title": "…", "slug": "…", "body": { "type": "doc", "content": [] } },
-    "publication": { "status": "draft", "publishedAt": null }
+    "publication": { "status": "draft", "publishedAt": null },
+    "updatedAt": "2026-12-16T18:00:00.000001Z"
   }
 }
 ```
@@ -331,6 +332,12 @@ The admin nav loops over the registered types, passed as a shared Inertia prop (
 The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> laravel::Result<Decoded<M>>`. Handlers stay thin, and tests run it through HTTP feature tests like the ones that exist.
 
 **Error shape.** Errors use the framework's: the `errors` prop for Inertia, and a `422` `{ message, errors: { "body": ["…"], "body.content.0": ["…"] } }` for JSON clients. Each field owns its name and any path below it. The generic form gives a field the first error whose key is `name` or starts with `name.`, which `ArticleForm` already does for `body`.
+
+**Stale saves.** An older window must not silently undo a newer save. `entry.updatedAt` is the stored `updated_at` at full precision, the edit form sends it back as `updated_at` with each save, and `update` refuses a request without it. `Decoded::update` locks the row, compares, and writes in one transaction, so two saves from the same copy can't both pass; a mismatch is a validation failure on `updated_at`. No version column is needed. The form keeps what was typed, links to the current copy in a new tab and offers "Save mine anyway", which sends the version the refusal showed, so it is refused again if the entry has changed since.
+
+The form holds the version it was filled from, not the latest prop: a refused save brings newer props with it. A save in the same window takes the new version. Publishing and unpublishing move `updated_at` but load nothing into the form, so the window takes that version only if the stored values are still the ones it was filled from (`version.ts`). A browser copy of unsaved writing keeps its version, so restoring an old one is refused too.
+
+**Lost races.** A `unique` or `only_one` rule checks before the write, so another save can take the value in between and the unique index refuses the write. `Fields::store` and `Fields::save` then validate again, now that the other save has committed, and answer with the usual field message instead of a server error.
 
 **Authorization.** Today the `Authenticate` middleware on the `/admin` group means any signed-in user can edit. That stays. A later `ContentType::policy()` hook can add per-type policies without changing the handlers.
 
@@ -639,7 +646,7 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 ### What Phase 10 built differently
 
 - **The core changed in more files than the plan named.** Besides `field.rs`, `pipeline.rs` and `entries.rs`, `fields_list.rs` gained `add_linked` and `schema.rs` made `Fields::entry` async so it can load linked values. Every column field is now wrapped in `Columned` when added, because one blanket `impl AnyField for F: Field` can't sit beside the linked one.
-- **`Decoded::create` and `Decoded::update` now run the write.** They returned a builder to await. They open a transaction only when the type has a linked field, so Article and Page without links behave as before.
+- **`Decoded::create` and `Decoded::update` now run the write.** They returned a builder to await. They opened a transaction only when the type had a linked field; `update` now always opens one (Section 4.6).
 - **The tag list is limited and cleaned in the field**, not in the widget alone: `normalize` collapses spaces and drops blanks and case-only repeats, and one rule refuses more than 10 tags, a tag over 50 characters or a value that isn't a list of text.
 - **Saving matches names to tags ignoring capitals.** A name that differs from an existing tag only in capitals links that tag and keeps its spelling. The unique index is on `lower(name)`, which the schema builder can't express, so the migration adds it with one raw statement. `Text::unique_ignoring_case` is the matching rule, and it ignores the entry being edited.
 - **A tag with no articles stays.** Clearing an article's tags removes links only; Tags has no delete yet.

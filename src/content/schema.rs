@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use laravel::model::Model;
+use laravel::time::Timestamp;
 
 use super::ContentType;
 use super::fields_list::Fields;
@@ -76,6 +77,9 @@ pub struct EntryProps<K> {
     pub public_url: Option<String>,
     pub preview_url: Option<String>,
     pub publication: Option<Publication>,
+    // The version of the entry these values are from. A save sends it back.
+    #[cfg_attr(test, ts(type = "string"))]
+    pub updated_at: Timestamp,
 }
 
 impl<M: ContentType> Fields<M> {
@@ -109,6 +113,7 @@ impl<M: ContentType> Fields<M> {
             public_url: entry.public_url(),
             preview_url: entry.preview_url(),
             publication: entry.publication(),
+            updated_at: entry.updated_at(),
         })
     }
 }

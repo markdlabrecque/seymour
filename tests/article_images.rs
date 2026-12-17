@@ -1,6 +1,7 @@
 //! An article can have one image from the media library (issue #35), which its public page shows
 //! (issue #39).
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
 use app::content::fields::public_images;
@@ -46,7 +47,7 @@ async fn an_editor_can_set_and_clear_the_image(app: Application) -> laravel::Res
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, Some(image.id)))
+        .json(opened_now::<Article>(article.id, input(&article, Some(image.id))).await?)
         .await
         .assert_redirect_to(edit.clone());
     app.get(edit.clone())
@@ -57,7 +58,7 @@ async fn an_editor_can_set_and_clear_the_image(app: Application) -> laravel::Res
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, None))
+        .json(opened_now::<Article>(article.id, input(&article, None)).await?)
         .await
         .assert_redirect_to(edit);
     assert_eq!(Article::find_or_fail(article.id).await?.image_id, None);
@@ -72,7 +73,7 @@ async fn an_unknown_media_id_is_rejected(app: Application) -> laravel::Result<()
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, Some(image.id + 1000)))
+        .json(opened_now::<Article>(article.id, input(&article, Some(image.id + 1000))).await?)
         .await
         .assert_unprocessable()
         .assert_invalid_messages(&[("image_id", "selected image is invalid")]);

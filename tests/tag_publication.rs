@@ -3,6 +3,7 @@
 
 use app::content::fields::tag_names;
 use app::models::{Article, Status, Tag, User};
+use app::testing::opened_now;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -69,7 +70,7 @@ async fn an_unpublished_tag_leaves_the_site_and_returns_when_published(app: Appl
         .equals("entry.values.tags", json!(["garden", "frost"]));
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input("beds", &json!(["garden", "frost"])))
+        .json(opened_now::<Article>(article.id, input("beds", &json!(["garden", "frost"]))).await?)
         .await
         .assert_redirect();
     assert_eq!(tag_names(&[article.id]).await?[&article.id], ["garden", "frost"]);

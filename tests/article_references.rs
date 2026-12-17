@@ -1,5 +1,6 @@
 //! Issue #24: an article can name one related article.
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
 use app::content::fields::published_targets;
@@ -27,7 +28,7 @@ async fn an_editor_can_set_and_clear_the_related_article(app: Application) -> la
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, Some(target.id)))
+        .json(opened_now::<Article>(article.id, input(&article, Some(target.id))).await?)
         .await
         .assert_redirect_to(edit.clone());
     app.get(edit.clone())
@@ -38,7 +39,7 @@ async fn an_editor_can_set_and_clear_the_related_article(app: Application) -> la
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, None))
+        .json(opened_now::<Article>(article.id, input(&article, None)).await?)
         .await
         .assert_redirect_to(edit);
     assert_eq!(Article::find_or_fail(article.id).await?.related_article_id, None);
@@ -56,7 +57,7 @@ async fn an_unknown_article_or_the_article_itself_is_rejected(app: Application) 
     ] {
         app.put(format!("/admin/articles/{}", article.id))
             .acting_as(&user)
-            .json(input(&article, Some(related)))
+            .json(opened_now::<Article>(article.id, input(&article, Some(related))).await?)
             .await
             .assert_unprocessable()
             .assert_invalid_messages(&[("related_article_id", message)]);

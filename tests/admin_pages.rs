@@ -2,6 +2,7 @@
 
 use app::models::{Page, Status, User};
 use app::support::RichText;
+use app::testing::opened_now;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -86,7 +87,13 @@ async fn editors_can_save_a_draft_page_and_update_it(app: Application) -> larave
 
     app.put(format!("/admin/pages/{}", page.id))
         .acting_as(&user)
-        .json(json!({ "title": "About", "slug": "about", "body": paragraph("New words."), "show_in_nav": false }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "About", "slug": "about", "body": paragraph("New words."), "show_in_nav": false }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect_to(&edit);
 
@@ -136,7 +143,13 @@ async fn a_page_cannot_take_another_pages_slug(app: Application) -> laravel::Res
 
     app.put(format!("/admin/pages/{}", page.id))
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "theirs", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "Title", "slug": "theirs", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_invalid(&["slug"]);
 

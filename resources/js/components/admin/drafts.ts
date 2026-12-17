@@ -12,6 +12,8 @@ export interface Draft {
     schema: string;
     savedAt: string;
     values: FieldValues;
+    /** The stored entry's version that the writing began from. A new entry has none. */
+    version?: string;
 }
 
 export interface StoredDraft {
@@ -119,13 +121,14 @@ interface Options {
     schema: string;
     values: FieldValues;
     dirty: boolean;
+    version: string | undefined;
 }
 
 /**
  * Keeps a browser copy of the form while it has unsaved changes, and finds a copy an earlier form
  * left behind. Nothing is ever applied here: the caller puts `offer` into the form when asked to.
  */
-export function useDraft({ scope, schema, values, dirty }: Options) {
+export function useDraft({ scope, schema, values, dirty, version }: Options) {
     const [{ key, prefix, opened }] = useState(() => ({
         prefix: scope,
         key: `${scope}${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
@@ -174,7 +177,7 @@ export function useDraft({ scope, schema, values, dirty }: Options) {
         function write() {
             if (!pending) return;
             pending = false;
-            writeDraft(browserStorage(), key, { schema, savedAt: new Date().toISOString(), values });
+            writeDraft(browserStorage(), key, { schema, savedAt: new Date().toISOString(), values, version });
         }
 
         const timer = setTimeout(write, WRITE_AFTER_MS);
@@ -184,7 +187,7 @@ export function useDraft({ scope, schema, values, dirty }: Options) {
             clearTimeout(timer);
             window.removeEventListener('pagehide', write);
         };
-    }, [key, schema, values, dirty]);
+    }, [key, schema, values, dirty, version]);
 
     return {
         offer,

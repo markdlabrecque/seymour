@@ -3,6 +3,7 @@
 
 use app::content::Publishable;
 use app::models::{Page, Status, User};
+use app::testing::opened_now;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -74,7 +75,13 @@ async fn the_slug_locks_once_published(app: Application) -> laravel::Result<()> 
 
     app.put(&url)
         .acting_as(&user)
-        .json(json!({ "title": "Retitled", "slug": "moved", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "Retitled", "slug": "moved", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_invalid_messages(&[("slug", "This page has been published, so its slug can't change.")]);
 
@@ -85,13 +92,25 @@ async fn the_slug_locks_once_published(app: Application) -> laravel::Result<()> 
 
     app.put(&url)
         .acting_as(&user)
-        .json(json!({ "title": "Retitled", "slug": "moved", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "Retitled", "slug": "moved", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_invalid_messages(&[("slug", "can't change")]);
 
     app.put(&url)
         .acting_as(&user)
-        .json(json!({ "title": "Retitled", "slug": "fixed", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "Retitled", "slug": "fixed", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
 
@@ -108,7 +127,13 @@ async fn a_never_published_draft_can_change_its_slug(app: Application) -> larave
 
     app.put(format!("/admin/pages/{}", page.id))
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Page>(
+                page.id,
+                json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
 

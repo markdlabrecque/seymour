@@ -2,6 +2,7 @@
 //!
 //! The field is the one pages use, so `page_image_texts.rs` owns what a row may hold.
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
 use app::content::Fields;
@@ -20,12 +21,13 @@ fn input(article: &Article, rows: &Value) -> Value {
     })
 }
 
-async fn save(app: &Application, user: &User, article: &Article, rows: Value) {
+async fn save(app: &Application, user: &User, article: &Article, rows: Value) -> laravel::Result<()> {
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(user)
-        .json(input(article, &rows))
+        .json(opened_now::<Article>(article.id, input(article, &rows)).await?)
         .await
         .assert_redirect();
+    Ok(())
 }
 
 async fn stored(article: &Article) -> laravel::Result<Vec<(u64, Option<u64>, Option<String>)>> {
@@ -66,7 +68,7 @@ async fn rows_save_reorder_and_clear_and_show_on_the_public_article(app: Applica
             { "image_id": null, "text": "words alone" },
         ]),
     )
-    .await;
+    .await?;
     assert!(Article::find_or_fail(id).await?.updated_at > article.updated_at);
     app.get(format!("/admin/articles/{id}/edit"))
         .acting_as(&user)
@@ -89,7 +91,7 @@ async fn rows_save_reorder_and_clear_and_show_on_the_public_article(app: Applica
             { "image_id": media.id, "text": "first line\nsecond line" },
         ]),
     )
-    .await;
+    .await?;
     let image = json!({ "url": url, "alt": "A red boat", "width": 1600, "height": 1200, "srcset": null });
     app.get(&public).await.assert_inertia().equals(
         "image_texts",
@@ -99,7 +101,7 @@ async fn rows_save_reorder_and_clear_and_show_on_the_public_article(app: Applica
         ]),
     );
 
-    save(&app, &user, &article, json!([])).await;
+    save(&app, &user, &article, json!([])).await?;
     assert_eq!(stored(&article).await?, []);
     app.get(&public).await.assert_inertia().equals("image_texts", json!([]));
     Ok(())
@@ -117,14 +119,14 @@ async fn deleting_media_empties_each_rows_image_and_names_the_article_once(app: 
         { "image_id": media.id, "text": "kept words" },
         { "image_id": media.id, "text": null },
     ]);
-    save(&app, &user, &article, rows).await;
+    save(&app, &user, &article, rows).await?;
     save(
         &app,
         &user,
         &only_a_row,
         json!([{ "image_id": media.id, "text": null }]),
     )
-    .await;
+    .await?;
 
     app.get(format!("/admin/media/{}/entries", media.id))
         .acting_as(&user)
@@ -165,7 +167,7 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
         &article,
         json!([{ "image_id": null, "text": "old words" }]),
     )
-    .await;
+    .await?;
 
     let mut changed = input(&article, &json!([{ "image_id": media.id, "text": "new words" }]));
     changed["title"] = json!("After");
@@ -176,7 +178,8 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
         .await
         .assert_redirect();
 
-    assert!(checked.update(&mut article).await.is_err());
+    let opened = article.updated_at;
+    assert!(checked.update(&mut article, opened).await.is_err());
 
     assert_eq!(Article::find_or_fail(article.id).await?.title, "Before");
     assert_eq!(stored(&article).await?, [row(0, None, Some("old words"))]);

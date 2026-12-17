@@ -1,6 +1,7 @@
 //! Articles carry an optional summary, pages name and describe themselves in their head, and the
 //! article list shows each article's summary and image (issue #60).
 
+use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
 use app::models::{Article, Media, Page, User};
@@ -35,7 +36,7 @@ async fn an_editor_can_set_and_clear_the_summary(app: Application) -> laravel::R
     for (submitted, stored) in [(longest.as_str(), Some(longest.as_str())), ("   ", None)] {
         app.put(format!("/admin/articles/{}", article.id))
             .acting_as(&user)
-            .json(input(&article, submitted))
+            .json(opened_now::<Article>(article.id, input(&article, submitted)).await?)
             .await
             .assert_redirect();
         assert_eq!(Article::find_or_fail(article.id).await?.summary.as_deref(), stored);
@@ -50,7 +51,7 @@ async fn a_summary_over_300_characters_is_refused_at_the_field(app: Application)
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input(&article, &"a".repeat(301)))
+        .json(opened_now::<Article>(article.id, input(&article, &"a".repeat(301))).await?)
         .await
         .assert_unprocessable()
         .assert_invalid_messages(&[("summary", "must not be greater than 300 characters")]);

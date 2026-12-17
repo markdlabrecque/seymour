@@ -3,7 +3,9 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::routing::{Bound, Handler};
 use laravel::time::Timestamp;
+use laravel::validation::invalid;
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::content::{ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
 use crate::support::page_links;
@@ -113,9 +115,7 @@ pub async fn create<M: ContentType>() -> laravel::Result<Page> {
 }
 
 pub async fn store<M: ContentType>(request: Request) -> laravel::Result<Redirect> {
-    let input = Fields::<M>::validate(request.parse()?, None).await?;
-
-    let entry = input.create().await?;
+    let entry = Fields::<M>::store(request.parse()?).await?;
 
     Ok(redirect!(edit::<M>, &entry).with("status", M::CREATED_MESSAGE))
 }
@@ -137,9 +137,13 @@ pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Pag
 }
 
 pub async fn update<M: ContentType>(Bound(mut entry): Bound<M>, request: Request) -> laravel::Result<Redirect> {
-    let input = Fields::<M>::validate(request.parse()?, Some(&entry)).await?;
+    let mut input: Map<String, Value> = request.parse()?;
+    let seen = input.remove("updated_at");
+    let Some(seen) = seen.and_then(|seen| seen.as_str()?.parse::<Timestamp>().ok()) else {
+        invalid!(updated_at => "This form is out of date. Reload the page, then try again.");
+    };
 
-    input.update(&mut entry).await?;
+    Fields::<M>::save(input, &mut entry, seen).await?;
 
     Ok(redirect!(edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))
 }

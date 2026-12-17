@@ -58,6 +58,6 @@ export type PublicationStatus = 'draft' | 'scheduled' | 'published';
 
 export type Publication = { status: PublicationStatus, publishedAt: string | null, canSchedule: boolean, };
 
-export type Entry = { id: number, values: Record<string, unknown>, publicUrl: string | null, previewUrl: string | null, publication: Publication | null, };
+export type Entry = { id: number, values: Record<string, unknown>, publicUrl: string | null, previewUrl: string | null, publication: Publication | null, updatedAt: string, };
 
 export type ContentType = { label: string, plural: string, adminPath: string, createLabel: string, };
