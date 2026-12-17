@@ -11,7 +11,11 @@ export type SlugConfig = { maxLength: number, prefix: string, locked: boolean, h
  */
 source: string | null, };
 
-export type RichTextConfig = Record<symbol, never>;
+export type RichTextConfig = { 
+/**
+ * Where the editor picks images from, as the media widget does.
+ */
+libraryUrl: string, };
 
 export type BooleanConfig = Record<symbol, never>;
 

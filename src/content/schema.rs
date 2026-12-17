@@ -246,6 +246,7 @@ mod tests {
         assert_eq!(schema[0].initial, json!(""));
         assert_eq!(schema[0].config, json!({ "maxLength": 255, "multiline": false }));
         assert_eq!(schema[2].config, json!({ "maxLength": 300, "multiline": true }));
+        assert_eq!(schema[3].config, json!({ "libraryUrl": "/admin/media" }));
         Ok(())
     }
 }

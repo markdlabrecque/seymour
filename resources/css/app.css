@@ -48,4 +48,10 @@
     .prose-body blockquote {
         @apply border-l-4 border-zinc-300 pl-4 text-zinc-600 italic;
     }
+    .prose-body figure img {
+        @apply h-auto max-w-full rounded-md;
+    }
+    .prose-body figcaption {
+        @apply mt-2 text-sm text-zinc-500;
+    }
 }

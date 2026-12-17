@@ -92,6 +92,12 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
     fn check(&self, _value: &Self::Value, _entry: Option<&M>) -> Result<(), FieldError> {
         Ok(())
     }
+
+    /// The entries whose value names media `media`, beside a media field's own column, which
+    /// the media's list of entries finds by itself. `None` when the value never names media.
+    fn uses_media(&self, _media: u64) -> Option<Condition> {
+        None
+    }
 }
 
 /// A boxed future, so the object-safe [`AnyField`] can name async work.
@@ -232,7 +238,8 @@ pub trait AnyField<M: ContentType>: Send + Sync {
         rules
     }
 
-    /// A linked field's [`LinkedField::uses_media`].
+    /// The entries whose field value names media `media`: [`Field::uses_media`] or
+    /// [`LinkedField::uses_media`].
     fn uses_media(&self, _media: u64) -> Option<Condition> {
         None
     }
@@ -306,6 +313,10 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for Columned<F> {
 
     fn public_value(&self, entry: &M) -> serde_json::Result<Value> {
         Field::public_value(&self.0, self.0.column().get(entry))
+    }
+
+    fn uses_media(&self, media: u64) -> Option<Condition> {
+        Field::uses_media(&self.0, media)
     }
 
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError> {

@@ -1,9 +1,11 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::content::Publishable;
+use crate::content::fields::{PublicImage, public_images_by_id};
 use crate::models::Article;
 use crate::support::{site_url, xml};
 
@@ -19,6 +21,12 @@ pub async fn show() -> laravel::Result<Response> {
         .await?;
 
     let base = site_url("");
+    let ids = articles.iter().flat_map(|article| article.body.media_ids()).collect();
+    let images: HashMap<u64, PublicImage> = public_images_by_id(ids)
+        .await?
+        .into_iter()
+        .map(|(id, image)| (id, absolute(image)))
+        .collect();
     let name = xml::escape(&laravel::config().app.name);
     let home = xml::escape(&site_url("/"));
     let own = xml::escape(&site_url("/feed.xml"));
@@ -58,12 +66,24 @@ pub async fn show() -> laravel::Result<Response> {
             feed,
             r#"<updated>{updated}</updated><content type="html">{body}</content></entry>"#,
             updated = last_change(article),
-            body = xml::escape(&article.body.to_html_from(&base)),
+            body = xml::escape(&article.body.to_html_from(&base, &images)),
         );
     }
     feed.push_str("</feed>\n");
 
     Ok(feed.with_header("content-type", "application/atom+xml; charset=utf-8"))
+}
+
+/// The image with URLs a feed reader can follow from outside the site.
+fn absolute(image: PublicImage) -> PublicImage {
+    let from_site = |url: &str| url.strip_prefix('/').map_or_else(|| url.to_owned(), |_| site_url(url));
+    PublicImage {
+        url: from_site(&image.url),
+        srcset: image
+            .srcset
+            .map(|srcset| srcset.split(", ").map(from_site).collect::<Vec<_>>().join(", ")),
+        ..image
+    }
 }
 
 /// A scheduled article reaches readers at its publication time, after its last save.

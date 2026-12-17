@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::content::fields::{is_slug, public_image_texts};
+use crate::content::fields::{is_slug, public_body_html, public_image_texts};
 use crate::content::{ContentType, Publishable};
 use crate::models::Page;
 
@@ -40,6 +40,10 @@ pub async fn render(page: &Page) -> laravel::Result<InertiaPage> {
 /// The props that draw a page's content.
 pub async fn public_props(page: &Page) -> laravel::Result<Map<String, Value>> {
     let mut values = Page::fields().public_values(page)?;
+    values.insert(
+        Page::body.name().to_owned(),
+        Value::String(public_body_html(&page.body).await?),
+    );
     values.insert(
         "image_texts".to_owned(),
         serde_json::to_value(public_image_texts(page).await?)?,

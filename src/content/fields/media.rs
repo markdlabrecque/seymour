@@ -135,22 +135,34 @@ pub async fn public_images<M: Model>(
     column: Column<M, Option<u64>>,
 ) -> laravel::Result<Vec<Option<PublicImage>>> {
     let ids: Vec<u64> = entries.iter().filter_map(|entry| *column.get(entry)).collect();
-
-    let mut images = HashMap::new();
-    if !ids.is_empty() {
-        for media in Media::query()
-            .filter(col(Media::META.key.name()).is_in(ids))
-            .get()
-            .await?
-        {
-            images.insert(media.id, PublicImage::of(&media).await?);
-        }
-    }
+    let images = public_images_by_id(ids).await?;
 
     Ok(entries
         .iter()
         .map(|entry| column.get(entry).and_then(|id| images.get(&id).cloned()))
         .collect())
+}
+
+/// The image of each media key that is in the library, with one query, or none for no keys.
+///
+/// # Errors
+///
+/// Fails when the query for the media or a file's URL fails.
+pub async fn public_images_by_id(ids: Vec<u64>) -> laravel::Result<HashMap<u64, PublicImage>> {
+    let mut images = HashMap::new();
+    if ids.is_empty() {
+        return Ok(images);
+    }
+
+    for media in Media::query()
+        .filter(col(Media::META.key.name()).is_in(ids))
+        .get()
+        .await?
+    {
+        images.insert(media.id, PublicImage::of(&media).await?);
+    }
+
+    Ok(images)
 }
 
 #[cfg(test)]

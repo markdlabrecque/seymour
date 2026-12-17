@@ -237,6 +237,13 @@
             ]
         },
         {
+            "type": "image",
+            "attrs": {
+                "mediaId": 4,
+                "caption": "A caption with \"quotes\" & <brackets>"
+            }
+        },
+        {
             "type": "blockquote",
             "content": [
                 {
@@ -266,6 +273,12 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "type": "image",
+                    "attrs": {
+                        "mediaId": 7
+                    }
                 }
             ]
         },

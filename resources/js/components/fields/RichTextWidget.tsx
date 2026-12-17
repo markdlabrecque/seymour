@@ -19,6 +19,7 @@ export default function RichTextWidget({ schema, value, onChange, onLoad, error 
             onChange={onChange}
             onLoad={onLoad}
             error={error}
+            libraryUrl={schema.config.libraryUrl}
         />
     );
 }

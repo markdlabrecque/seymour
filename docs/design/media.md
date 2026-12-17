@@ -153,6 +153,15 @@ As built (phase P6), in `src/content/fields/media.rs`:
 - `srcset` lists each variant with its width, then the original with its own, because a browser ignores `src` beside width descriptors. It is `null` when there are no variants.
 - `alt` is empty for a decorative image, and for one with no alt text.
 
+Body images (GH-86):
+
+- A rich-text body can hold `{ "type": "image", "attrs": { "mediaId": 4, "caption": "…" } }` as a block between paragraphs, in a list or in a quote. The caption is optional. The body stores no URL and no alt text, so it never goes stale when the library changes.
+- `public_images_by_id` loads the media for a list of ids in one query, and runs none for an empty list. `public_body_html` uses it once per body, and the feed once for all its articles, rewriting `/storage/...` URLs to absolute ones with `site_url`.
+- A body image draws as `<figure>` with `srcset` and `sizes` (`RichText::IMAGE_SIZES`, the body column's width) when there are variants, and `<figcaption>` when there is a caption. An image whose media is gone draws nothing. Descriptions and excerpts leave images and captions out.
+- Saving a body that names an id missing from the library is refused at the field (`KnownMedia`). The editor says such an image could not be loaded, with a Remove button, so the body can be saved again.
+- In the editor, the toolbar's Image button opens the library picker. Pasting or dropping an image file (JPEG, PNG, GIF, WebP or BMP) opens a panel above the text that asks for alt text, or Decorative, and uploads once it has one, through `POST /admin/media` with the same limits and errors as the Media page, and inserts the image where it was pasted, or between the blocks where it was dropped. Cancel inserts nothing. A paste that carries text is pasted as text, even when a picture of it comes along, as from a spreadsheet.
+- Pasted text is reshaped by `cleanPastedHtml` (`resources/js/components/rich-text/paste.ts`): an `h1` becomes an h2, `h4` to `h6` become h3, each table row becomes one paragraph with its cells joined by ` | `, and images are left out. The editor then says how many pasted images were left out, since body images only come from the library.
+
 ## 9. Deletion
 
 Under M7 (b), deleting a media row clears the Media field in each entry that uses it, then deletes the files. Entries lose the image without a refusal, so the admin view lists the entries that will be cleared before the delete runs.
@@ -162,10 +171,11 @@ Under M7 (b), deleting a media row clears the Media field in each entry that use
 - If a file delete fails after the row is gone, the file is an orphan. It is logged, and M8 decides whether a sweep removes it.
 - Deleting media never deletes an entry. It only clears the reference.
 - The same rule covers images in the rows of images and text of a page or an article: each row's `image_id` is set to `null`, the row keeps its text and place, and the list of entries names the entry.
+- An image in body text is not cleared: the body keeps the id and draws nothing there, and the editor asks for the image to be removed before the body is saved again (GH-86).
 
 As built (phase P5):
 
-- `GET /admin/media/{id}/entries` (`src/http/handlers/admin/media_entries.rs`) lists the entries whose media field names the file. The Media page shows them in its confirmation before `DELETE /admin/media/{id}`.
+- `GET /admin/media/{id}/entries` (`src/http/handlers/admin/media_entries.rs`) lists the entries whose media field names the file, or whose body text holds it as an image (GH-86). The Media page shows them in its confirmation before `DELETE /admin/media/{id}`.
 - A content type with a media field has to be named in that handler, as Article and Page are.
 - Clearing a reference leaves the entry's `updated_at` as it was.
 - A resize job still running when its media is deleted removes the variants it wrote.
