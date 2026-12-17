@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, articles, feed, home, pages, robots, sessions, sitemap};
+use crate::http::handlers::{admin, articles, feed, home, pages, robots, search, sessions, sitemap};
 use crate::http::middleware::reject_signed_out_writes;
 use crate::models::{Article, Page, Tag};
 
@@ -18,6 +18,7 @@ pub const RESERVED: &[&str] = &[
     "hot",
     "login",
     "logout",
+    "search",
     // Kept free for a public-disk link.
     "storage",
     // `.health("/up")` in `src/app.rs`, which the route table doesn't list.
@@ -29,6 +30,9 @@ pub fn routes(route: &mut Router) {
 
     route.get("/articles", articles::index);
     route.get("/articles/{slug}", articles::show);
+    route
+        .get("/search", search::show)
+        .with_head(Head::new().title("Search").robots([Robots::NoIndex, Robots::Follow]));
 
     // A page's slug can't hold a dot, so these names need no place in `RESERVED`.
     route.get("/feed.xml", feed::show);

@@ -447,6 +447,7 @@ Slug::new(Self::slug, "Slug")
 | `admin` | The admin group and the `/admin` redirect |
 | `login`, `logout` | Sessions |
 | `articles` | Article index and show |
+| `search` | The visitors' search page |
 | `up` | Health check (`.health("/up")` in `src/app.rs`) |
 | `api` | API routes and the API fallback |
 | `broadcasting` | `POST /broadcasting/auth`, registered by `.channels(..)` |
@@ -465,7 +466,7 @@ Names with a dot, such as `favicon.ico`, `robots.txt` and `sitemap.xml`, can nev
 
 An entry with no matching route, such as `storage`, is allowed. The test only fails when a route or file is missing from the list.
 
-**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. If a later release adds `/search` while a published page has the slug `search`, the route silently hides the page. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page. That stops the deploy until an editor renames the page, which in turn needs an explicit decision because published slugs are locked.
+**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. A newly reserved name would silently hide a published page that has it. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page, as `reserve_search_address` does for `search`. Published slugs are locked in the admin, so its message gives the statement that changes one.
 
 ## 5. Adding a field type: worked example (Boolean, with Page)
 

@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import { useId, useState } from 'react';
 
 import StatusBadge from '@/components/admin/StatusBadge';
+import Extract, { type Segment } from '@/components/Extract';
 import type { ContentType, Publication, PublicationStatus } from '@/components/fields/schema';
 import Pagination, { type PageLink } from '@/components/Pagination';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -14,7 +15,7 @@ interface Row {
     publication: Publication | null;
     updatedAt: string;
     /** The words around a search's match outside the title, marked where they matched. */
-    extract: { text: string; marked: boolean }[] | null;
+    extract: Segment[] | null;
 }
 
 interface Props {
@@ -112,17 +113,7 @@ export default function Index({
                                 {entry.extract && (
                                     <p className="mt-1 text-sm break-words text-zinc-700">
                                         …
-                                        {entry.extract.map((segment, index) =>
-                                            segment.marked ? (
-                                                // The segments of one extract never move.
-                                                <mark key={index} className="bg-yellow-200 text-inherit">
-                                                    {segment.text}
-                                                </mark>
-                                            ) : (
-                                                segment.text
-                                            ),
-                                        )}
-                                        …
+                                        <Extract segments={entry.extract} />…
                                     </p>
                                 )}
                             </div>
