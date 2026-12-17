@@ -1,3 +1,4 @@
+use laravel::auth::Auth;
 use laravel::head::{self, Head};
 use laravel::inertia::{self, Page as InertiaPage};
 use laravel::prelude::*;
@@ -6,13 +7,14 @@ use serde_json::{Map, Value};
 
 use crate::content::fields::{is_slug, public_body_html, public_image_texts};
 use crate::content::{ContentType, Publishable};
-use crate::models::Page;
+use crate::http::handlers::admin;
+use crate::models::{Page, User};
 
 /// The web fallback, which answers `/{slug}` for a published page.
 ///
 /// A `/{slug}` route would take every single-segment path, and `public/` files are served only
 /// when no route matches, so this is a fallback: routes and files both come first.
-pub async fn show(request: Request) -> laravel::Result<InertiaPage> {
+pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<InertiaPage> {
     let page = match published_page(request.path()).await {
         Ok(page) => page,
         Err(error) => {
@@ -27,6 +29,7 @@ pub async fn show(request: Request) -> laravel::Result<InertiaPage> {
         head::merge(Head::new().canonical_url("/"));
     }
 
+    admin::share_edit_link(&auth, &page).await?;
     render(&page).await
 }
 

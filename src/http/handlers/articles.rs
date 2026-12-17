@@ -1,3 +1,4 @@
+use laravel::auth::Auth;
 use laravel::db::{self, Builder, col};
 use laravel::head::{self, Head, OgImage};
 use laravel::inertia::{self, Page, props};
@@ -9,7 +10,8 @@ use crate::content::fields::{
     PublicImage, public_body_html, public_image_texts, public_images, published_tag_names, published_targets,
 };
 use crate::content::{Publishable, Status};
-use crate::models::Article;
+use crate::http::handlers::admin;
+use crate::models::{Article, User};
 use crate::support::{escape_like, page_links};
 
 const PER_PAGE: u64 = 20;
@@ -114,12 +116,13 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
+pub async fn show(auth: Auth<User>, Params(slug): Params<String>) -> laravel::Result<Page> {
     let article = Article::published()
         .filter(Article::slug.eq(slug))
         .first_or_fail()
         .await?;
 
+    admin::share_edit_link(&auth, &article).await?;
     render(article).await
 }
 

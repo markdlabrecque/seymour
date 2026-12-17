@@ -8,7 +8,7 @@ interface Props {
 }
 
 export default function SiteLayout({ children, fixedLinksOnly = false }: Props) {
-    const { siteNav, preview } = usePage().props;
+    const { siteNav, preview, editUrl } = usePage().props;
 
     return (
         <div className="min-h-screen bg-white text-zinc-900">
@@ -36,6 +36,11 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
                                 {link.label}
                             </Link>
                         ))}
+                        {editUrl && !preview && (
+                            <Link href={editUrl} className="text-zinc-900 underline underline-offset-4">
+                                Edit
+                            </Link>
+                        )}
                     </div>
                 </nav>
             </header>
