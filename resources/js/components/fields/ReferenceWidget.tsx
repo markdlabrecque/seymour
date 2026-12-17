@@ -1,24 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 
+import { fetchOptions, SEARCH_DELAY_MS, type EntryOption as Option } from './entryOptions';
 import FieldError, { errorId } from './FieldError';
 import { inputClass, type WidgetProps } from './types';
-
-interface Option {
-    id: number;
-    title: string;
-}
-
-const SEARCH_DELAY_MS = 200;
-
-async function fetchOptions(url: string, query: Record<string, string>, signal: AbortSignal): Promise<Option[]> {
-    const response = await fetch(`${url}?${new URLSearchParams(query)}`, {
-        headers: { Accept: 'application/json' },
-        signal,
-    });
-    if (!response.ok) throw new Error(`Options request failed with ${response.status}`);
-
-    return (await response.json()) as Option[];
-}
 
 /** A combobox that searches the target type's entries and stores the picked one's id. */
 export default function ReferenceWidget({ schema, value, onChange, error }: WidgetProps<'reference'>) {

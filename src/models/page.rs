@@ -3,7 +3,7 @@ use laravel::head::Head;
 use laravel::model::{Column, Faker, HasMany, IntoCreate, Relation as _, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::content::fields::{Boolean, HasImageTexts, ImageTexts, RichTextField, Slug, Text};
+use crate::content::fields::{Boolean, HasImageTexts, ImageTexts, Referenceable, RichTextField, Slug, Text};
 use crate::content::{ContentType, Fields, Publication, Publishable, State, Status};
 use crate::models::PageImageText;
 use crate::routes::web::RESERVED;
@@ -109,6 +109,8 @@ impl ContentType for Page {
         Some(self.publication_state())
     }
 }
+
+impl Referenceable for Page {}
 
 impl Publishable for Page {
     const SCHEDULABLE: bool = true;

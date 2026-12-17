@@ -64,6 +64,7 @@ pub fn routes(route: &mut Router) {
 
             admin::entries::routes::<Page, _, _>(route, admin::entries::index::<Page>);
             admin::entry_publication::routes::<Page>(route);
+            admin::entry_options::routes::<Page>(route);
             route.get("/pages/{page}/preview", admin::page_preview::show);
 
             admin::entries::routes::<Tag, _, _>(route, admin::entries::index::<Tag>);

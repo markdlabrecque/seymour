@@ -40,6 +40,8 @@ export default defineConfig({
                   tailwindcss(),
               ],
     ),
+    // The Laravel plugin, which tests run without, is what otherwise defines this.
+    resolve: { alias: { '@': '/resources/js' } },
     server: {
         host: 'localhost',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.

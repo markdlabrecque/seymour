@@ -93,8 +93,8 @@ async fn guests_get_no_options(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn options_are_the_articles_whose_title_matches(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    let spring = create!(Article::factory() { title: "Spring garden" }).await?;
-    let winter = create!(Article::factory().published() { title: "Winter Garden" }).await?;
+    let spring = create!(Article::factory() { title: "Spring garden", slug: "spring-garden" }).await?;
+    let winter = create!(Article::factory().published() { title: "Winter Garden", slug: "winter-garden" }).await?;
     create!(Article::factory() { title: "Field notebooks" }).await?;
 
     app.get("/admin/articles/options?q=garden")
@@ -102,8 +102,20 @@ async fn options_are_the_articles_whose_title_matches(app: Application) -> larav
         .acting_as(&user)
         .await
         .assert_exact_json(json!([
-            { "id": spring.id, "title": "Spring garden" },
-            { "id": winter.id, "title": "Winter Garden" },
+            {
+                "id": spring.id,
+                "title": "Spring garden",
+                "kind": "Article",
+                "status": "draft",
+                "url": "/articles/spring-garden",
+            },
+            {
+                "id": winter.id,
+                "title": "Winter Garden",
+                "kind": "Article",
+                "status": "published",
+                "url": "/articles/winter-garden",
+            },
         ]));
     // A wildcard is searched for as the character it is...
     app.get("/admin/articles/options?q=%25")
@@ -115,7 +127,13 @@ async fn options_are_the_articles_whose_title_matches(app: Application) -> larav
         .header("Accept", "application/json")
         .acting_as(&user)
         .await
-        .assert_exact_json(json!([{ "id": winter.id, "title": "Winter Garden" }]));
+        .assert_exact_json(json!([{
+            "id": winter.id,
+            "title": "Winter Garden",
+            "kind": "Article",
+            "status": "published",
+            "url": "/articles/winter-garden",
+        }]));
     Ok(())
 }
 

@@ -15,7 +15,11 @@ export type RichTextConfig = {
 /**
  * Where the editor picks images from, as the media widget does.
  */
-libraryUrl: string, };
+libraryUrl: string, 
+/**
+ * Where the link box searches entries by title, one options route per type.
+ */
+linkOptionsUrls: Array<string>, };
 
 export type BooleanConfig = Record<symbol, never>;
 

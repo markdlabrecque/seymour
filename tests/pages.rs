@@ -105,6 +105,30 @@ async fn the_page_admin_links_to_the_public_page(app: Application) -> laravel::R
 }
 
 #[laravel::test]
+async fn page_options_offer_pages_by_title_with_their_address_and_status(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let about = create!(Page::factory().published() { title: "About the garden", slug: "about" }).await?;
+    let plans = create!(Page::factory() { title: "Garden plans", slug: "plans" }).await?;
+    create!(Page::factory() { title: "Contact", slug: "contact" }).await?;
+
+    app.get("/admin/pages/options?q=garden")
+        .header("Accept", "application/json")
+        .acting_as(&user)
+        .await
+        .assert_exact_json(json!([
+            { "id": about.id, "title": "About the garden", "kind": "Page", "status": "published", "url": "/about" },
+            { "id": plans.id, "title": "Garden plans", "kind": "Page", "status": "draft", "url": "/plans" },
+        ]));
+
+    app.get("/admin/pages/options?q=").await.assert_redirect_to("/login");
+    app.get("/admin/pages/options?q=")
+        .header("Accept", "application/json")
+        .await
+        .assert_unauthorized();
+    Ok(())
+}
+
+#[laravel::test]
 async fn each_type_gives_its_own_slug_example(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
