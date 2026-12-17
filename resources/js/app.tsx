@@ -1,6 +1,10 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 
+import { keepsForm, watchHistory } from '@/components/admin/useUnsavedWarning';
+
+watchHistory();
+
 void createInertiaApp({
     serverHead: true,
     progress: {
@@ -11,6 +15,6 @@ void createInertiaApp({
 if (import.meta.env.DEV && typeof document !== 'undefined') {
     document.addEventListener('laravel:restarted', (event) => {
         event.preventDefault();
-        router.reload();
+        router.reload(keepsForm);
     });
 }

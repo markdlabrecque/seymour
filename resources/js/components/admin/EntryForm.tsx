@@ -1,6 +1,7 @@
 import { useForm, type InertiaFormProps } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
+import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
 import type { FieldValue, FieldValues } from '@/components/fields/types';
@@ -31,6 +32,8 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     const errors: Record<string, string | undefined> = form.errors;
     const outdated = schemaVersion !== FIELD_SCHEMA_VERSION;
 
+    useUnsavedWarning(form.isDirty);
+
     // A field owns its name and every path below it, such as `body.content.0`.
     function errorsFor(name: string) {
         return Object.fromEntries(Object.entries(errors).filter(([key]) => key === name || key.startsWith(`${name}.`)));
@@ -42,6 +45,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         const sent = form.data;
 
         form.submit(action.method, action.url, {
+            ...keepsForm,
             preserveScroll: true,
             // The server cleans values, such as trimming a title or lowercasing a slug, so its copy
             // is the new baseline. Anything typed while the save was in flight stays unsaved...

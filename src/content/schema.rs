@@ -49,6 +49,7 @@ pub struct ContentTypeProps {
     pub plural: &'static str,
     // Such as `/admin/articles`.
     pub admin_path: String,
+    pub create_label: &'static str,
 }
 
 impl ContentTypeProps {
@@ -58,6 +59,7 @@ impl ContentTypeProps {
             label: M::LABEL,
             plural: M::PLURAL,
             admin_path: format!("/admin/{}", M::ADMIN_PATH),
+            create_label: M::CREATE_LABEL,
         }
     }
 }

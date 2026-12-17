@@ -1,6 +1,6 @@
 use app::content::fields::{Slug, Text};
 use app::content::{ContentType, Fields, State};
-use app::models::{Article, Page, Tag};
+use app::models::{Article, Page, Tag, User};
 use app::support::RichText;
 use laravel::db::{self, Builder};
 use laravel::model::{Column, model};
@@ -102,6 +102,25 @@ async fn the_table_check_reports_each_kind_of_drift(_app: Application) -> larave
         );
     }
     assert_eq!(problems.len(), 6, "{problems:#?}");
+    Ok(())
+}
+
+// Issue #68: a new tag is saved at once, so its button must not say it saves a draft.
+#[laravel::test]
+async fn each_new_form_names_what_its_save_does(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for (url, label) in [
+        ("/admin/articles/create", "Save draft"),
+        ("/admin/pages/create", "Save draft"),
+        ("/admin/tags/create", "Save"),
+    ] {
+        app.get(url)
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("contentType.createLabel", label);
+    }
     Ok(())
 }
 

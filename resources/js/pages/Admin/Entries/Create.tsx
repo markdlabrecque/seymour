@@ -20,7 +20,7 @@ export default function Create({ contentType, schemaVersion, fields }: Props) {
                     schemaVersion={schemaVersion}
                     fields={fields}
                     action={{ method: 'post', url: contentType.adminPath }}
-                    submitLabel="Save draft"
+                    submitLabel={contentType.createLabel}
                 />
             </div>
         </AdminLayout>
