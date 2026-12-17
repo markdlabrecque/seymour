@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::future::{Future, ready};
 
 use laravel::db;
-use laravel::validation::{self, Rule, RuleError, ValidationRule};
-use serde::Serialize;
+use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::content::{BoxFuture, FieldConfig, FieldError, LinkedField, LinkedWrite, Status};
@@ -16,9 +16,11 @@ const MAX_SUGGESTIONS: u64 = 20;
 
 /// The tags linked to an article, in the order the editor put them in.
 ///
-/// The form submits tag names. Saving links each name to the tag of that name, ignoring capitals,
-/// and creates the tags that don't exist yet, in the same transaction as the article's row. The
-/// `article_tag` table holds the links, so renaming a tag renames it on every article.
+/// The form submits a [`StoredTag`] for each tag that exists and a plain name for each one the
+/// editor typed. Saving links a stored tag by its id, so a form opened before the tag was renamed
+/// keeps the tag and its new name. It links a typed name to the tag of that name, ignoring
+/// capitals, and creates the tags that don't exist yet, in the same transaction as the article's
+/// row. The `article_tag` table holds the links, so renaming a tag renames it on every article.
 pub struct Tags {
     label: &'static str,
 }
@@ -38,6 +40,33 @@ pub struct TagsConfig {
     pub suggestions_url: String,
     pub max_tags: usize,
     pub max_length: usize,
+}
+
+/// A tag as the admin form holds it. The name is the one the tag had when the form loaded it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct StoredTag {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub id: u64,
+    pub name: String,
+}
+
+/// One submitted tag.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Submitted {
+    Stored(StoredTag),
+    Typed(String),
+}
+
+impl Submitted {
+    fn name(&self) -> &str {
+        match self {
+            Self::Stored(tag) => &tag.name,
+            Self::Typed(name) => name,
+        }
+    }
 }
 
 impl FieldConfig for TagsConfig {
@@ -78,34 +107,41 @@ impl LinkedField<Article> for Tags {
     }
 
     fn decode(&self, value: Value) -> Result<Box<dyn LinkedWrite<Article>>, FieldError> {
-        let names: Vec<String> = serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))?;
+        let tags: Vec<Submitted> = serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))?;
 
-        Ok(Box::new(TagLinks { names }))
+        Ok(Box::new(TagLinks { tags }))
     }
 
     fn load(&self, entries: &[&Article]) -> impl Future<Output = laravel::Result<Vec<Value>>> + Send {
         let ids: Vec<u64> = entries.iter().map(|article| article.id).collect();
 
         async move {
-            let mut names = tag_names(&ids).await?;
+            let mut tags = stored_tags(&ids).await?;
 
             Ok(ids
                 .iter()
-                .map(|id| json!(names.remove(id).unwrap_or_default()))
+                .map(|id| json!(tags.remove(id).unwrap_or_default()))
                 .collect())
         }
     }
 }
 
 /// Trims each tag and collapses the spaces inside it, then drops blanks and tags that differ from
-/// an earlier one only in capitals. The first spelling stays. Null counts as blank. Any other value
-/// that isn't text stays for the rules to refuse.
+/// an earlier one only in capitals. The first one stays. Null counts as blank. Any other value that
+/// isn't a tag stays for the rules to refuse.
 fn clean(tags: &mut Vec<Value>) {
     let mut seen = HashSet::new();
     tags.retain_mut(|tag| {
-        let Value::String(name) = tag else {
-            // The framework turns a blank string into null before the field sees it.
-            return !tag.is_null();
+        // The framework turns a blank string into null before the field sees it.
+        if tag.is_null() {
+            return false;
+        }
+        let name = match tag {
+            Value::Object(stored) => stored.get_mut("name"),
+            typed => Some(typed),
+        };
+        let Some(Value::String(name)) = name else {
+            return true;
         };
         *name = name.split_whitespace().collect::<Vec<_>>().join(" ");
 
@@ -113,7 +149,7 @@ fn clean(tags: &mut Vec<Value>) {
     });
 }
 
-/// At most [`MAX_TAGS`] tags of at most [`MAX_TAG_NAME_LENGTH`] characters each, all text.
+/// At most [`MAX_TAGS`] tags of at most [`MAX_TAG_NAME_LENGTH`] characters each.
 struct TagList;
 
 impl ValidationRule for TagList {
@@ -122,15 +158,14 @@ impl ValidationRule for TagList {
             return ready(Err(field.reject("The :attribute field must be a list of tags.")));
         };
 
-        ready(if tags.len() > MAX_TAGS {
-            Err(RuleError::invalid(format!("Use at most {MAX_TAGS} tags.")))
-        } else if tags.iter().any(|tag| !tag.is_string()) {
-            Err(field.reject("The :attribute field must be a list of tags."))
-        } else if tags
-            .iter()
-            .filter_map(|tag| tag.as_str())
-            .any(|tag| tag.chars().count() > MAX_TAG_NAME_LENGTH)
-        {
+        if tags.len() > MAX_TAGS {
+            return ready(Err(RuleError::invalid(format!("Use at most {MAX_TAGS} tags."))));
+        }
+        let Some(names) = tags.iter().map(submitted_name).collect::<Option<Vec<_>>>() else {
+            return ready(Err(field.reject("The :attribute field must be a list of tags.")));
+        };
+
+        ready(if names.iter().any(|name| name.chars().count() > MAX_TAG_NAME_LENGTH) {
             Err(RuleError::invalid(format!(
                 "A tag may have at most {MAX_TAG_NAME_LENGTH} characters."
             )))
@@ -140,31 +175,107 @@ impl ValidationRule for TagList {
     }
 }
 
+/// The name in a typed or a stored tag. Decoding refuses a stored one whose id doesn't fit.
+fn submitted_name(tag: &InputValue) -> Option<&str> {
+    match tag {
+        InputValue::Object(stored) => stored.get("name")?.as_str(),
+        typed => typed.as_str(),
+    }
+}
+
 struct TagLinks {
-    names: Vec<String>,
+    tags: Vec<Submitted>,
 }
 
 impl LinkedWrite<Article> for TagLinks {
     fn save<'a>(&'a self, entry: &'a Article) -> BoxFuture<'a, laravel::Result<()>> {
-        Box::pin(link_tags(entry.id, &self.names))
+        Box::pin(link_tags(entry.id, &self.tags))
     }
 }
 
-/// Replaces the article's links with `names`, in order. A name with no tag, ignoring capitals,
-/// gets a new tag. Run it inside the article's transaction.
-async fn link_tags(article_id: u64, names: &[String]) -> laravel::Result<()> {
+/// Replaces the article's links with `tags`, in order. A typed name with no tag, ignoring capitals,
+/// gets a new tag, and so does the name of a stored tag that has been deleted. Run it inside the
+/// article's transaction.
+async fn link_tags(article_id: u64, tags: &[Submitted]) -> laravel::Result<()> {
     db::query!("DELETE FROM article_tag WHERE article_id = {article_id}")
         .delete()
         .await?;
-    if names.is_empty() {
+    if tags.is_empty() {
         return Ok(());
+    }
+
+    let stored = still_stored(tags).await?;
+    let stored_id = |tag: &Submitted| match tag {
+        Submitted::Stored(tag) => stored.get(&tag.id).copied(),
+        Submitted::Typed(_) => None,
+    };
+    let names: Vec<&str> = tags
+        .iter()
+        .filter(|tag| stored_id(tag).is_none())
+        .map(Submitted::name)
+        .collect();
+    let by_name = ids_by_name(&names).await?;
+
+    let mut linked = HashSet::new();
+    let mut links = Vec::new();
+    for tag in tags {
+        let key = tag.name().to_lowercase();
+        let Some(tag_id) = stored_id(tag).or_else(|| by_name.get(&key).copied()) else {
+            return Err(laravel::Error::msg(format!(
+                "the tag {key:?} could not be found after it was saved"
+            )));
+        };
+        // A stored tag's new name may also have been typed, and an article links a tag once.
+        if linked.insert(tag_id) {
+            links.push(NewLink {
+                article_id,
+                tag_id,
+                position: links.len() as u64,
+            });
+        }
+    }
+    db::query!(
+        "INSERT INTO article_tag (article_id, tag_id, position) VALUES {...links(article_id, tag_id, position)}"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
+/// The ids of the stored tags among `tags` that haven't been deleted.
+async fn still_stored(tags: &[Submitted]) -> laravel::Result<HashSet<u64>> {
+    let ids: Vec<u64> = tags
+        .iter()
+        .filter_map(|tag| match tag {
+            Submitted::Stored(tag) => Some(tag.id),
+            Submitted::Typed(_) => None,
+        })
+        .collect();
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+
+    db::query!("SELECT id FROM tags WHERE id IN ({...ids})")
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get::<u64>("id"))
+        .collect()
+}
+
+/// The id of each named tag, keyed by the name in lowercase, after creating the ones that don't
+/// exist yet.
+async fn ids_by_name(names: &[&str]) -> laravel::Result<HashMap<String, u64>> {
+    if names.is_empty() {
+        return Ok(HashMap::new());
     }
 
     let now: laravel::time::Timestamp = laravel::now().into();
     let new_tags: Vec<_> = names
         .iter()
         .map(|name| NewTag {
-            name: name.clone(),
+            name: (*name).to_owned(),
             created_at: now,
             updated_at: now,
         })
@@ -175,34 +286,12 @@ async fn link_tags(article_id: u64, names: &[String]) -> laravel::Result<()> {
         .await?;
 
     let lowered: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
-    let found = db::query!("SELECT id, lower(name) AS key FROM tags WHERE lower(name) IN ({...lowered})")
+    db::query!("SELECT id, lower(name) AS key FROM tags WHERE lower(name) IN ({...lowered})")
         .select()
-        .await?;
-    let mut ids = HashMap::new();
-    for row in found {
-        ids.insert(row.try_get::<String>("key")?, row.try_get::<u64>("id")?);
-    }
-
-    let mut links = Vec::new();
-    for (position, key) in (0_u64..).zip(&lowered) {
-        let Some(&tag_id) = ids.get(key) else {
-            return Err(laravel::Error::msg(format!(
-                "the tag {key:?} could not be found after it was saved"
-            )));
-        };
-        links.push(NewLink {
-            article_id,
-            tag_id,
-            position,
-        });
-    }
-    db::query!(
-        "INSERT INTO article_tag (article_id, tag_id, position) VALUES {...links(article_id, tag_id, position)}"
-    )
-    .insert()
-    .await?;
-
-    Ok(())
+        .await?
+        .iter()
+        .map(|row| Ok((row.try_get::<String>("key")?, row.try_get::<u64>("id")?)))
+        .collect()
 }
 
 struct NewTag {
@@ -217,34 +306,39 @@ struct NewLink {
     position: u64,
 }
 
-/// The names of each article's tags, unpublished ones included, in the editor's order, from one
-/// query. An article with no tags has no entry. This fills the edit form, which saves what it shows,
-/// so public pages use [`published_tag_names`] instead.
+/// Each article's tags, unpublished ones included, in the editor's order, from one query. An
+/// article with no tags has no entry. This fills the edit form, which saves what it shows, so public
+/// pages use [`published_tag_names`] instead.
 ///
 /// # Errors
 ///
 /// Fails when the query fails.
-pub async fn tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<String>>> {
-    names_by_article(article_ids, &[Status::Draft, Status::Published]).await
+pub async fn stored_tags(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<StoredTag>>> {
+    tags_by_article(article_ids, &[Status::Draft, Status::Published]).await
 }
 
-/// [`tag_names`] without the unpublished tags, for visitors.
+/// The names of [`stored_tags`] without the unpublished ones, for visitors.
 ///
 /// # Errors
 ///
 /// Fails when the query fails.
 pub async fn published_tag_names(article_ids: &[u64]) -> laravel::Result<HashMap<u64, Vec<String>>> {
-    names_by_article(article_ids, &[Status::Published]).await
+    let tags = tags_by_article(article_ids, &[Status::Published]).await?;
+
+    Ok(tags
+        .into_iter()
+        .map(|(article, tags)| (article, tags.into_iter().map(|tag| tag.name).collect()))
+        .collect())
 }
 
-async fn names_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::Result<HashMap<u64, Vec<String>>> {
-    let mut names: HashMap<u64, Vec<String>> = HashMap::new();
+async fn tags_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::Result<HashMap<u64, Vec<StoredTag>>> {
+    let mut tags: HashMap<u64, Vec<StoredTag>> = HashMap::new();
     if article_ids.is_empty() {
-        return Ok(names);
+        return Ok(tags);
     }
 
     let rows = db::query!(
-        "SELECT article_tag.article_id AS article_id, tags.name AS name FROM article_tag \
+        "SELECT article_tag.article_id AS article_id, tags.id AS id, tags.name AS name FROM article_tag \
          JOIN tags ON tags.id = article_tag.tag_id \
          WHERE article_tag.article_id IN ({...article_ids}) AND tags.status IN ({...statuses}) \
          ORDER BY article_tag.article_id, article_tag.position"
@@ -252,28 +346,34 @@ async fn names_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::
     .select()
     .await?;
     for row in rows {
-        names
-            .entry(row.try_get::<u64>("article_id")?)
+        tags.entry(row.try_get::<u64>("article_id")?)
             .or_default()
-            .push(row.try_get::<String>("name")?);
+            .push(stored_tag(&row)?);
     }
 
-    Ok(names)
+    Ok(tags)
 }
 
-/// Up to twenty published tag names that contain `q`, ignoring capitals, the ones on the most
+fn stored_tag(row: &db::Row) -> laravel::Result<StoredTag> {
+    Ok(StoredTag {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+    })
+}
+
+/// Up to twenty published tags whose name contains `q`, ignoring capitals, the ones on the most
 /// articles first. A blank `q` suggests the most used tags. Drafts count as uses.
 ///
 /// # Errors
 ///
 /// Fails when the query fails.
-pub async fn suggestions(q: &str) -> laravel::Result<Vec<String>> {
+pub async fn suggestions(q: &str) -> laravel::Result<Vec<StoredTag>> {
     let pattern = format!("%{}%", escape_like(q.trim()));
     let limit = MAX_SUGGESTIONS;
     let published = Status::Published;
 
     let rows = db::query!(
-        "SELECT tags.name AS name FROM tags \
+        "SELECT tags.id AS id, tags.name AS name FROM tags \
          LEFT JOIN article_tag ON article_tag.tag_id = tags.id \
          WHERE tags.name ILIKE {pattern} AND tags.status = {published} \
          GROUP BY tags.id \
@@ -283,7 +383,7 @@ pub async fn suggestions(q: &str) -> laravel::Result<Vec<String>> {
     .select()
     .await?;
 
-    rows.iter().map(|row| row.try_get::<String>("name")).collect()
+    rows.iter().map(stored_tag).collect()
 }
 
 #[cfg(test)]

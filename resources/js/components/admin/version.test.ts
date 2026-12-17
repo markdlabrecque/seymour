@@ -8,7 +8,7 @@ import type { Entry } from '@/components/fields/schema';
 function entry(updatedAt: string, title: string): Entry {
     return {
         id: 3,
-        values: { title, tags: ['orchard'] },
+        values: { title, tags: [{ id: 1, name: 'orchard' }] },
         publicUrl: '/articles/autumn-list',
         previewUrl: null,
         publication: null,
@@ -16,7 +16,10 @@ function entry(updatedAt: string, title: string): Entry {
     };
 }
 
-const seen = { version: '2026-12-16T18:00:00.000001Z', values: { title: 'Autumn list', tags: ['orchard'] } };
+const seen = {
+    version: '2026-12-16T18:00:00.000001Z',
+    values: { title: 'Autumn list', tags: [{ id: 1, name: 'orchard' }] },
+};
 
 test('publishing the copy the window holds moves its version', () => {
     const after = seenAfterPublication(seen, entry('2026-12-16T18:05:00.000002Z', 'Autumn list'));

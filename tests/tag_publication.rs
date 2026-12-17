@@ -1,7 +1,7 @@
 //! Editors can unpublish a tag (issue #66): visitors stop seeing it, articles keep their links, and
 //! publishing it again brings it back.
 
-use app::content::fields::tag_names;
+use app::content::fields::stored_tags;
 use app::models::{Article, Status, Tag, User};
 use app::testing::opened_now;
 use laravel::model::create;
@@ -27,6 +27,11 @@ async fn tagged_article(app: &Application, user: &User, slug: &str, tags: &Value
         .await
         .assert_redirect();
     Ok(article)
+}
+
+async fn tags_of(article: &Article) -> laravel::Result<Vec<String>> {
+    let tags = stored_tags(&[article.id]).await?.remove(&article.id);
+    Ok(tags.unwrap_or_default().into_iter().map(|tag| tag.name).collect())
 }
 
 async fn tag_named(name: &str) -> laravel::Result<Tag> {
@@ -63,17 +68,21 @@ async fn an_unpublished_tag_leaves_the_site_and_returns_when_published(app: Appl
         .equals("entry.publication.status", "draft");
 
     // Saving what the form holds must not drop the hidden tag.
+    let held = json!([
+        { "id": garden.id, "name": "garden" },
+        { "id": tag_named("frost").await?.id, "name": "frost" },
+    ]);
     app.get(format!("/admin/articles/{}/edit", article.id))
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("entry.values.tags", json!(["garden", "frost"]));
+        .equals("entry.values.tags", held.clone());
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(opened_now::<Article>(article.id, input("beds", &json!(["garden", "frost"]))).await?)
+        .json(opened_now::<Article>(article.id, input("beds", &held)).await?)
         .await
         .assert_redirect();
-    assert_eq!(tag_names(&[article.id]).await?[&article.id], ["garden", "frost"]);
+    assert_eq!(tags_of(&article).await?, ["garden", "frost"]);
 
     app.post(&publication).acting_as(&user).await.assert_redirect_to(&edit);
 
@@ -125,17 +134,17 @@ async fn typing_an_unpublished_tag_links_it_without_suggesting_or_publishing_it(
         status: Status::Draft
     })
     .await?;
-    create!(Tag { name: "gardening" }).await?;
+    let gardening = create!(Tag { name: "gardening" }).await?;
 
     app.get("/admin/articles/tags?q=gard")
         .header("Accept", "application/json")
         .acting_as(&user)
         .await
-        .assert_exact_json(json!(["gardening"]));
+        .assert_exact_json(json!([{ "id": gardening.id, "name": "gardening" }]));
 
     let article = tagged_article(&app, &user, "beds", &json!(["garden"])).await?;
 
-    assert_eq!(tag_names(&[article.id]).await?[&article.id], ["Garden"]);
+    assert_eq!(tags_of(&article).await?, ["Garden"]);
     assert_eq!(Tag::find_or_fail(garden.id).await?.status, Status::Draft);
     app.get("/articles/beds")
         .await
