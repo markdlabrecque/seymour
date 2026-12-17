@@ -294,3 +294,17 @@ async fn an_upload_stands_when_its_copies_fail(app: Application) -> laravel::Res
     assert_eq!(stored_files().await?, [media.path]);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_photo_the_browser_made_smaller_gets_its_copies(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    // The size the browser sends an 8064x6048 phone photo at (GH-100).
+    let mut bytes = Vec::new();
+    DynamicImage::new_rgb8(4096, 3072).write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)?;
+    let media = stored("shrunk.jpg", bytes, "image/jpeg", 4096, 3072).await?;
+
+    let copies = copies(&app, &media).await?;
+
+    assert_eq!(sizes(&copies), [(320, 320, 240), (800, 800, 600), (1600, 1600, 1200)]);
+    Ok(())
+}
