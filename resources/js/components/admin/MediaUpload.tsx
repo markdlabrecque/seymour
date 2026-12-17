@@ -23,6 +23,9 @@ export interface MediaItem {
     originalName: string | null;
 }
 
+/** The image types the library accepts, as the upload field's `accept` lists them. */
+export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'];
+
 export const primaryButton =
     'rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60';
 
@@ -30,10 +33,13 @@ export function mediaDescription(item: MediaItem) {
     return item.alt ?? (item.decorative ? 'Decorative image' : 'Image without alt text');
 }
 
-/** The state of one upload form, which posts to `url` and hands the stored file to `onUploaded`. */
-export function useMediaUpload(url: string, onUploaded: (item: MediaItem) => void) {
+/**
+ * The state of one upload form, which posts to `url` and hands the stored file to `onUploaded`.
+ * `file` starts it with a file already chosen, such as one pasted into body text.
+ */
+export function useMediaUpload(url: string, onUploaded: (item: MediaItem) => void, file: File | null = null) {
     const form = useHttp<{ file: File | null; alt: string; decorative: boolean }, MediaItem>({
-        file: null,
+        file,
         alt: '',
         decorative: false,
     });
@@ -86,7 +92,7 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     id={fileId}
                     ref={fileInput}
                     type="file"
-                    accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"
+                    accept={ACCEPTED_IMAGE_TYPES.join(',')}
                     onChange={(event) => {
                         form.setData('file', event.target.files?.[0] ?? null);
                         form.clearErrors('file');

@@ -1,7 +1,10 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use laravel::db;
 use serde::{Deserialize, Serialize};
+
+use crate::content::fields::PublicImage;
 
 /// A rich-text document in the editor's JSON shape, limited to the nodes and marks Seymour allows.
 ///
@@ -33,6 +36,11 @@ pub enum Block {
     },
     Blockquote {
         content: Vec<Block>,
+    },
+    /// An image from the media library. Its address and alt text come from the library when the
+    /// body is drawn, so a body doesn't go stale when the library changes.
+    Image {
+        attrs: ImageAttrs,
     },
 }
 
@@ -92,6 +100,19 @@ pub struct LinkAttrs {
     pub href: Href,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImageAttrs {
+    pub media_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<Caption>,
+}
+
+/// An image's caption: one line of at most [`Caption::MAX_CHARS`] characters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Caption(String);
+
 /// A link target: `http(s)://`, `mailto:` or a path on this site.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -114,7 +135,27 @@ impl RichText {
         }
     }
 
-    /// Whether the document has no visible text, such as an editor's lone empty paragraph.
+    /// The `sizes` of an image in a body, which is as wide as the text column. It matches
+    /// `imageSizes` in `Articles/Show.tsx`.
+    pub const IMAGE_SIZES: &'static str =
+        "(min-width: 42rem) 39rem, (min-width: 40rem) calc(100vw - 3rem), calc(100vw - 2rem)";
+
+    /// The media library keys of the document's images, sorted and without repeats.
+    #[must_use]
+    pub fn media_ids(&self) -> Vec<u64> {
+        let Self::Doc { content } = self;
+        let mut ids = Vec::new();
+        for block in content {
+            block.collect_media_ids(&mut ids);
+        }
+        ids.sort_unstable();
+        ids.dedup();
+
+        ids
+    }
+
+    /// Whether the document has no visible text or image, such as an editor's lone empty
+    /// paragraph.
     #[must_use]
     pub fn is_blank(&self) -> bool {
         let Self::Doc { content } = self;
@@ -152,30 +193,38 @@ impl RichText {
         excerpt
     }
 
-    /// Renders the document as HTML. Every tag comes from this function and every text or
-    /// attribute value is escaped, so the output is safe to insert into a page.
+    /// Renders the document as HTML without its images. Every tag comes from this function and
+    /// every text or attribute value is escaped, so the output is safe to insert into a page.
     #[must_use]
     pub fn to_html(&self) -> String {
+        self.to_html_with(&HashMap::new())
+    }
+
+    /// [`to_html`](Self::to_html), drawing each image from `images` by its media key. An image
+    /// whose key isn't there, such as deleted media, draws nothing.
+    #[must_use]
+    pub fn to_html_with(&self, images: &HashMap<u64, PublicImage>) -> String {
         let Self::Doc { content } = self;
         let mut html = String::new();
 
         for block in content {
-            block.write_html(&mut html);
+            block.write_html(&mut html, images);
         }
 
         html
     }
 
-    /// [`to_html`](Self::to_html) for a reader outside this site, such as a feed reader: links to
-    /// paths on this site start with `base`.
+    /// [`to_html_with`](Self::to_html_with) for a reader outside this site, such as a feed
+    /// reader: links to paths on this site start with `base`. The images' URLs should already be
+    /// absolute.
     #[must_use]
-    pub fn to_html_from(&self, base: &str) -> String {
+    pub fn to_html_from(&self, base: &str, images: &HashMap<u64, PublicImage>) -> String {
         let mut prefixed = String::from("<a href=\"");
         escape_into(&mut prefixed, base);
         prefixed.push('/');
 
         // Text and attribute values are escaped, so this matches only a link `to_html` wrote.
-        self.to_html().replace("<a href=\"/", &prefixed)
+        self.to_html_with(images).replace("<a href=\"/", &prefixed)
     }
 }
 
@@ -185,6 +234,26 @@ impl Block {
             Self::Paragraph { content } | Self::Heading { content, .. } => content.iter().all(Inline::is_blank),
             Self::BulletList { content } | Self::OrderedList { content, .. } => content.iter().all(ListItem::is_blank),
             Self::Blockquote { content } => content.iter().all(Self::is_blank),
+            Self::Image { .. } => false,
+        }
+    }
+
+    fn collect_media_ids(&self, ids: &mut Vec<u64>) {
+        match self {
+            Self::Paragraph { .. } | Self::Heading { .. } => {}
+            Self::BulletList { content } | Self::OrderedList { content, .. } => {
+                for ListItem::ListItem { content } in content {
+                    for block in content {
+                        block.collect_media_ids(ids);
+                    }
+                }
+            }
+            Self::Blockquote { content } => {
+                for block in content {
+                    block.collect_media_ids(ids);
+                }
+            }
+            Self::Image { attrs } => ids.push(attrs.media_id),
         }
     }
 
@@ -212,10 +281,12 @@ impl Block {
                     block.write_text(text);
                 }
             }
+            // A caption leans on its image, so without the image it would read oddly.
+            Self::Image { .. } => {}
         }
     }
 
-    fn write_html(&self, html: &mut String) {
+    fn write_html(&self, html: &mut String, images: &HashMap<u64, PublicImage>) {
         match self {
             Self::Paragraph { content } => write_element(html, "p", |html| write_inlines(html, content)),
             Self::Heading { attrs, content } => {
@@ -225,21 +296,26 @@ impl Block {
                 };
                 write_element(html, tag, |html| write_inlines(html, content));
             }
-            Self::BulletList { content } => write_element(html, "ul", |html| write_items(html, content)),
+            Self::BulletList { content } => write_element(html, "ul", |html| write_items(html, content, images)),
             Self::OrderedList { attrs, content } => {
                 if attrs.start == 1 {
                     html.push_str("<ol>");
                 } else {
                     let _ = write!(html, "<ol start=\"{}\">", attrs.start);
                 }
-                write_items(html, content);
+                write_items(html, content, images);
                 html.push_str("</ol>");
             }
             Self::Blockquote { content } => write_element(html, "blockquote", |html| {
                 for block in content {
-                    block.write_html(html);
+                    block.write_html(html, images);
                 }
             }),
+            Self::Image { attrs } => {
+                if let Some(image) = images.get(&attrs.media_id) {
+                    write_figure(html, image, attrs.caption.as_ref());
+                }
+            }
         }
     }
 }
@@ -354,6 +430,31 @@ impl From<Href> for String {
     }
 }
 
+impl Caption {
+    pub const MAX_CHARS: usize = 300;
+}
+
+impl TryFrom<String> for Caption {
+    type Error = String;
+
+    fn try_from(caption: String) -> Result<Self, Self::Error> {
+        if caption.chars().count() > Self::MAX_CHARS {
+            return Err(format!("caption is longer than {} characters", Self::MAX_CHARS));
+        }
+        if caption.chars().any(char::is_control) {
+            return Err("caption must be one line".to_owned());
+        }
+
+        Ok(Self(caption))
+    }
+}
+
+impl From<Caption> for String {
+    fn from(caption: Caption) -> Self {
+        caption.0
+    }
+}
+
 fn first_item() -> u32 {
     1
 }
@@ -370,14 +471,34 @@ fn write_inlines(html: &mut String, content: &[Inline]) {
     }
 }
 
-fn write_items(html: &mut String, items: &[ListItem]) {
+fn write_items(html: &mut String, items: &[ListItem], images: &HashMap<u64, PublicImage>) {
     for ListItem::ListItem { content } in items {
         write_element(html, "li", |html| {
             for block in content {
-                block.write_html(html);
+                block.write_html(html, images);
             }
         });
     }
+}
+
+fn write_figure(html: &mut String, image: &PublicImage, caption: Option<&Caption>) {
+    html.push_str("<figure><img src=\"");
+    escape_into(html, &image.url);
+    html.push_str("\" alt=\"");
+    escape_into(html, &image.alt);
+    let _ = write!(html, "\" width=\"{}\" height=\"{}\"", image.width, image.height);
+    if let Some(srcset) = &image.srcset {
+        html.push_str(" srcset=\"");
+        escape_into(html, srcset);
+        html.push_str("\" sizes=\"");
+        escape_into(html, RichText::IMAGE_SIZES);
+        html.push('"');
+    }
+    html.push_str(" loading=\"lazy\" decoding=\"async\">");
+    if let Some(caption) = caption {
+        write_element(html, "figcaption", |html| escape_into(html, &caption.0));
+    }
+    html.push_str("</figure>");
 }
 
 fn escape_into(html: &mut String, text: &str) {
@@ -395,9 +516,12 @@ fn escape_into(html: &mut String, text: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use serde_json::{Value, json};
 
     use super::RichText;
+    use crate::content::fields::PublicImage;
 
     fn decode(value: Value) -> Result<RichText, serde_json::Error> {
         serde_json::from_value(value)
@@ -557,9 +681,78 @@ mod tests {
         Ok(())
     }
 
+    fn public_image(srcset: Option<&str>) -> PublicImage {
+        PublicImage {
+            url: "/storage/media/a.jpg".to_owned(),
+            alt: "A \"loaf\" & <crumb>".to_owned(),
+            width: 1600,
+            height: 900,
+            srcset: srcset.map(str::to_owned),
+        }
+    }
+
+    fn image_block(media_id: u64, caption: Option<&str>) -> Value {
+        match caption {
+            Some(caption) => json!({ "type": "image", "attrs": { "mediaId": media_id, "caption": caption } }),
+            None => json!({ "type": "image", "attrs": { "mediaId": media_id } }),
+        }
+    }
+
+    #[test]
+    fn an_image_without_copies_or_caption_leaves_them_out() -> serde_json::Result<()> {
+        let body = decode(json!({ "type": "doc", "content": [image_block(4, None)] }))?;
+        let images = HashMap::from([(4, public_image(None))]);
+
+        assert_eq!(
+            body.to_html_with(&images),
+            concat!(
+                "<figure><img src=\"/storage/media/a.jpg\" alt=\"A &quot;loaf&quot; &amp; &lt;crumb&gt;\" ",
+                "width=\"1600\" height=\"900\" loading=\"lazy\" decoding=\"async\"></figure>",
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn media_ids_finds_nested_images_once() -> serde_json::Result<()> {
+        let body = decode(json!({ "type": "doc", "content": [
+            image_block(7, None),
+            { "type": "blockquote", "content": [image_block(3, Some("Quoted"))] },
+            { "type": "bulletList", "content": [
+                { "type": "listItem", "content": [image_block(7, None), image_block(5, None)] },
+            ] },
+        ] }))?;
+
+        assert_eq!(body.media_ids(), vec![3, 5, 7]);
+        assert_eq!(RichText::paragraph("Hi").media_ids(), Vec::<u64>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn it_rejects_images_it_does_not_allow() {
+        let too_long = "a".repeat(301);
+        let rejected = [
+            json!({ "type": "image", "attrs": { "src": "/x.png" } }),
+            json!({ "type": "image", "attrs": { "mediaId": 4, "src": "/x.png" } }),
+            json!({ "type": "image", "attrs": { "mediaId": 4, "alt": "x" } }),
+            json!({ "type": "image", "attrs": { "mediaId": "4" } }),
+            json!({ "type": "image", "attrs": { "mediaId": -1 } }),
+            json!({ "type": "image" }),
+            json!({ "type": "image", "attrs": { "mediaId": 4, "caption": too_long } }),
+            json!({ "type": "image", "attrs": { "mediaId": 4, "caption": "two\nlines" } }),
+        ];
+
+        for block in rejected {
+            let body = json!({ "type": "doc", "content": [block] });
+            assert!(decode(body.clone()).is_err(), "{body} should be rejected");
+        }
+        assert!(decode(json!({ "type": "doc", "content": [image_block(4, Some(&"a".repeat(300)))] })).is_ok());
+    }
+
     #[test]
     fn it_knows_when_a_document_is_blank() -> serde_json::Result<()> {
         assert!(decode(json!({ "type": "doc", "content": [] }))?.is_blank());
+        assert!(!decode(json!({ "type": "doc", "content": [image_block(4, None)] }))?.is_blank());
         assert!(decode(json!({ "type": "doc", "content": [{ "type": "paragraph" }] }))?.is_blank());
         assert!(decode(doc_with_paragraph(&json!({ "type": "text", "text": "  " })))?.is_blank());
         assert!(!RichText::paragraph("Hello").is_blank());

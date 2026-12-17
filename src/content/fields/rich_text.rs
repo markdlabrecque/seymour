@@ -1,11 +1,14 @@
-use laravel::db::IntoExpr;
-use laravel::model::Column;
-use laravel::validation::Rule;
+use laravel::db::{self, AssertSqlSafe, Condition, IntoExpr, col};
+use laravel::model::{Column, Model};
+use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::media::LIBRARY_URL;
+use super::public_images_by_id;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
+use crate::models::Media;
 use crate::support::RichText;
 
 /// A document from the rich-text editor, limited to the nodes and marks [`RichText`] allows.
@@ -33,10 +36,14 @@ impl<M, V: RichTextColumn> RichTextField<M, V> {
     }
 }
 
-/// The `richText` widget's settings: none, because every rich-text field allows the same formats.
+/// The `richText` widget's settings. Every rich-text field allows the same formats.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub struct RichTextConfig {}
+#[serde(rename_all = "camelCase")]
+pub struct RichTextConfig {
+    /// Where the editor picks images from, as the media widget does.
+    pub library_url: String,
+}
 
 impl FieldConfig for RichTextConfig {
     const KIND: &'static str = "richText";
@@ -63,15 +70,31 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
     }
 
     fn config(&self, _entry: Option<&M>) -> RichTextConfig {
-        RichTextConfig {}
+        RichTextConfig {
+            library_url: LIBRARY_URL.to_owned(),
+        }
     }
 
+    /// The HTML without images, which need media rows that one value doesn't hold. Public
+    /// handlers call [`public_body_html`] instead.
     fn public_value(&self, value: &V) -> serde_json::Result<Value> {
         Ok(Value::String(value.to_html()))
     }
 
     fn rules(&self, _entry: Option<&M>) -> Vec<Rule> {
-        Vec::new()
+        vec![Rule::custom(KnownMedia)]
+    }
+
+    fn uses_media(&self, media: u64) -> Option<Condition> {
+        // The column comes from code and the key is a number, so neither can carry SQL.
+        let path = format!(r#"$.** ? (@.type == "image" && @.attrs.mediaId == {media})"#);
+        let sql = format!(
+            r#"jsonb_path_exists("{}"."{}", '{path}')"#,
+            M::META.table,
+            self.column.name()
+        );
+
+        Some(db::raw!(AssertSqlSafe(sql)).into())
     }
 
     fn decode(&self, value: Value) -> Result<V, FieldError> {
@@ -84,6 +107,57 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
             _ => Ok(()),
         }
     }
+}
+
+/// Fails when the document names an image that isn't in the media library. It only reads the
+/// image nodes' keys: anything else wrong with the document is the field's `decode` to report.
+struct KnownMedia;
+
+impl ValidationRule for KnownMedia {
+    async fn validate(&self, field: &validation::Field<'_>) -> Result<(), RuleError> {
+        let mut ids = Vec::new();
+        if let Some(document) = field.value {
+            collect_media_ids(document, &mut ids);
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(());
+        }
+
+        let wanted = ids.len();
+        let found = Media::query()
+            .filter(col(Media::META.key.name()).is_in(ids))
+            .count()
+            .await?;
+        if usize::try_from(found).ok() != Some(wanted) {
+            return Err(field.reject("The :attribute names an image that is not in the media library."));
+        }
+        Ok(())
+    }
+}
+
+fn collect_media_ids(node: &InputValue, ids: &mut Vec<u64>) {
+    if node.get("type").and_then(InputValue::as_str) == Some("image")
+        && let Some(InputValue::Number(id)) = node.get("attrs").and_then(|attrs| attrs.get("mediaId"))
+        && let Some(id) = id.as_u64()
+    {
+        ids.push(id);
+    }
+    for child in node.get("content").and_then(InputValue::as_array).unwrap_or_default() {
+        collect_media_ids(child, ids);
+    }
+}
+
+/// The body as public HTML, drawing its images from the library with one query.
+///
+/// # Errors
+///
+/// Fails when the query for the media or a file's URL fails.
+pub async fn public_body_html(body: &RichText) -> laravel::Result<String> {
+    let images = public_images_by_id(body.media_ids()).await?;
+
+    Ok(body.to_html_with(&images))
 }
 
 /// A column type that [`RichTextField`] can write.

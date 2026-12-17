@@ -54,7 +54,12 @@ async fn the_demo_articles_are_fixed_and_cover_every_public_feature(app: Applica
         .assert_inertia()
         .has_count("image_texts", 2)
         .equals("image_texts.0.image.url", original.as_str())
-        .equals("image_texts.1.image", serde_json::Value::Null);
+        .equals("image_texts.1.image", serde_json::Value::Null)
+        // Issue #86: and an image between its paragraphs.
+        .satisfies("bodyHtml", |html: String| {
+            html.contains(&format!("<img src=\"{original}\""))
+                && html.contains("<figcaption>The kettle, on early again.</figcaption>")
+        });
 
     app.get("/articles/winter-reading-list").await.assert_not_found();
     assert_eq!(Article::query().count().await?, 4);

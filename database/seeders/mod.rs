@@ -41,6 +41,7 @@ pub async fn database() -> laravel::Result<()> {
         summary: "A week with nothing much in it, and why that was the point.",
         body: body(&[
             p("Nothing much happened, and that was the point. The kettle went on early, the post came late, and the afternoon belonged to a half-finished crossword."),
+            figure(image.id, "The kettle, on early again."),
             p("A slow week is easier to plan than it sounds."),
             list(&["Say no to one thing before Monday.", "Leave one evening empty.", "Finish something small."]),
         ])?,
@@ -260,4 +261,8 @@ fn list(items: &[&str]) -> Value {
         .map(|item| json!({ "type": "listItem", "content": [p(item)] }))
         .collect();
     json!({ "type": "bulletList", "content": items })
+}
+
+fn figure(media_id: u64, caption: &str) -> Value {
+    json!({ "type": "image", "attrs": { "mediaId": media_id, "caption": caption } })
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { getSchema } from '@tiptap/core';
 
-import { richTextExtensions } from '../resources/js/components/rich-text/extensions.ts';
+import { richTextExtensions, storedJson } from '../resources/js/components/rich-text/extensions.ts';
 
 const fixture = fileURLToPath(new URL('../tests/fixtures/rich-text-editor.json', import.meta.url));
 const schema = getSchema(richTextExtensions);
@@ -39,16 +39,18 @@ const doc = schema.nodes.doc.create(null, [
     ]),
     schema.nodes.orderedList.create(null, [item(paragraph(text('First')))]),
     schema.nodes.orderedList.create({ start: 3 }, [item(paragraph(text('Third'))), item(paragraph(text('Fourth')))]),
+    schema.nodes.image.create({ mediaId: 4, caption: 'A caption with "quotes" & <brackets>' }),
     schema.nodes.blockquote.create(null, [
         paragraph(text('Quoted')),
         schema.nodes.bulletList.create(null, [item(paragraph(text('Quoted item')))]),
+        schema.nodes.image.create({ mediaId: 7 }),
     ]),
     paragraph(),
 ]);
 
 doc.check();
 
-const json = `${JSON.stringify(doc.toJSON(), null, 4)}\n`;
+const json = `${JSON.stringify(storedJson(doc.toJSON()), null, 4)}\n`;
 
 if (process.argv.includes('--check')) {
     if (readFileSync(fixture, 'utf8') !== json) {

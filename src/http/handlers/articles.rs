@@ -5,7 +5,9 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::content::fields::{PublicImage, public_image_texts, public_images, published_tag_names, published_targets};
+use crate::content::fields::{
+    PublicImage, public_body_html, public_image_texts, public_images, published_tag_names, published_targets,
+};
 use crate::content::{Publishable, Status};
 use crate::models::Article;
 use crate::support::{escape_like, page_links};
@@ -142,6 +144,7 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
     }
 
     let image_texts = public_image_texts(&article).await?;
+    let body_html = public_body_html(&article.body).await?;
     let tags = published_tag_names(&[article.id])
         .await?
         .remove(&article.id)
@@ -151,7 +154,7 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
         "Articles/Show",
         props! {
             tags,
-            bodyHtml => article.body.to_html(),
+            bodyHtml => body_html,
             updatedOn => article.updated_on,
             relatedArticle => related,
             image,

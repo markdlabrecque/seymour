@@ -1,8 +1,26 @@
 import type { Editor, JSONContent } from '@tiptap/core';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
+import { dropPoint } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
+import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from '@tiptap/react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
-import { isAllowedHref, richTextExtensions } from './extensions';
+import { ACCEPTED_IMAGE_TYPES } from '@/components/admin/MediaUpload';
+import { ImagePicker } from '@/components/fields/MediaWidget';
+
+import { ImageNode, isAllowedHref, richTextExtensions, storedJson } from './extensions';
+import { cleanPastedHtml, droppedImagesMessage, transferredFiles } from './paste';
+import PastedImageUpload from './PastedImageUpload';
+import RichTextImage, { type ImageOptions } from './RichTextImage';
+
+const UNSUPPORTED = 'Only JPEG, PNG, GIF, WebP or BMP images can be added here.';
+
+/** Image files pasted or dropped into the text, waiting for alt text, and where the next one goes. */
+interface PendingUpload {
+    files: { key: number; file: File }[];
+    pos: number;
+}
 
 interface Props {
     id: string;
@@ -12,22 +30,51 @@ interface Props {
     /** Receives the document once the editor has normalized it, such as adding a trailing paragraph. */
     onLoad?: (value: JSONContent) => void;
     error?: string;
+    /** Where body images are picked from. */
+    libraryUrl: string;
 }
 
-export default function RichTextEditor({ id, label, value, onChange, onLoad, error }: Props) {
+export default function RichTextEditor({ id, label, value, onChange, onLoad, error, libraryUrl }: Props) {
     const labelId = `${id}-label`;
     const errorId = `${id}-error`;
+    const [notice, setNotice] = useState('');
+    const [pending, setPending] = useState<PendingUpload | null>(null);
+    const nextFile = useRef(0);
+
+    /** Handles a paste or drop of files, and leaves one of text to the editor. */
+    function takeFiles(data: DataTransfer | null, pos: number) {
+        const files = transferredFiles(data);
+        if (!files) return false;
+        const accepted = files.filter((file) => ACCEPTED_IMAGE_TYPES.includes(file.type));
+        setNotice(accepted.length < files.length ? UNSUPPORTED : '');
+        if (accepted.length > 0) {
+            const added = accepted.map((file) => ({ key: nextFile.current++, file }));
+            setPending((current) => ({ files: [...(current?.files ?? []), ...added], pos }));
+        }
+        return true;
+    }
+
+    const extensions = useMemo(
+        () => [
+            ...richTextExtensions.filter((extension) => extension.name !== ImageNode.name),
+            ImageNode.extend<ImageOptions>({
+                addOptions: () => ({ libraryUrl }),
+                addNodeView: () => ReactNodeViewRenderer(RichTextImage),
+            }),
+        ],
+        [libraryUrl],
+    );
 
     const editor = useEditor({
-        extensions: richTextExtensions,
+        extensions,
         content: value,
         onCreate: ({ editor }) => {
             // Plugins normalize the document on its first transaction, which would otherwise look
             // like an edit as soon as the editor is clicked. Run it now, outside history and updates...
             editor.view.dispatch(editor.state.tr.setMeta('preventUpdate', true).setMeta('addToHistory', false));
-            onLoad?.(editor.getJSON());
+            onLoad?.(storedJson(editor.getJSON()));
         },
-        onUpdate: ({ editor }) => onChange(editor.getJSON()),
+        onUpdate: ({ editor }) => onChange(storedJson(editor.getJSON())),
         editorProps: {
             attributes: {
                 id,
@@ -37,8 +84,47 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
                 ...(error ? { 'aria-invalid': 'true', 'aria-describedby': errorId } : {}),
                 class: 'prose-body min-h-64 px-4 py-3 focus:outline-none',
             },
+            transformPastedHTML: (html) => {
+                const cleaned = cleanPastedHtml(html);
+                setNotice(cleaned.droppedImages > 0 ? droppedImagesMessage(cleaned.droppedImages) : '');
+                return cleaned.html;
+            },
+            transformPastedText: (text) => {
+                setNotice('');
+                return text;
+            },
+            handlePaste: (view, event) => takeFiles(event.clipboardData, view.state.selection.from),
+            handleDrop: (view, event) => {
+                // A drag that began in the editor moves what it holds, whatever files the browser adds to it.
+                if (view.dragging) return false;
+                const pos = betweenBlocks(view, event.clientX, event.clientY);
+                if (!takeFiles(event.dataTransfer, pos)) return false;
+                event.preventDefault();
+                return true;
+            },
         },
     });
+
+    // The writer may go on typing while the alt text is asked for.
+    useEffect(() => {
+        function follow({ transaction }: { transaction: Transaction }) {
+            if (!transaction.docChanged) return;
+            setPending((current) => current && { ...current, pos: transaction.mapping.map(current.pos) });
+        }
+        editor.on('transaction', follow);
+        return () => {
+            editor.off('transaction', follow);
+        };
+    }, [editor]);
+
+    const next = pending?.files[0];
+
+    function dropFirst(pos: number) {
+        setPending((current) => {
+            const files = current?.files.slice(1) ?? [];
+            return files.length > 0 ? { files, pos } : null;
+        });
+    }
 
     return (
         <div>
@@ -50,9 +136,31 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
                     error ? 'border-red-600' : 'border-zinc-300'
                 }`}
             >
-                <Toolbar editor={editor} label={label} />
+                <Toolbar editor={editor} label={label} id={id} libraryUrl={libraryUrl} />
+                {pending && next && (
+                    <PastedImageUpload
+                        key={next.key}
+                        id={`${id}-paste`}
+                        libraryUrl={libraryUrl}
+                        file={next.file}
+                        remaining={pending.files.length - 1}
+                        onUploaded={(item) => {
+                            editor
+                                .chain()
+                                .focus()
+                                .insertContentAt(pending.pos, { type: 'image', attrs: { mediaId: item.id } })
+                                .run();
+                            dropFirst(editor.state.selection.to);
+                        }}
+                        onCancel={() => {
+                            dropFirst(pending.pos);
+                            editor.commands.focus();
+                        }}
+                    />
+                )}
                 <EditorContent editor={editor} />
             </div>
+            <output className="mt-1 block text-sm text-zinc-600 empty:hidden">{notice}</output>
             {error && (
                 <p id={errorId} className="mt-1 text-sm text-red-700">
                     {error}
@@ -62,7 +170,24 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
     );
 }
 
-function Toolbar({ editor, label }: { editor: Editor; label: string }) {
+/** Where an image dropped at a point goes: before or after the block there, by the half it lands on. */
+function betweenBlocks(view: EditorView, x: number, y: number): number {
+    const at = view.posAtCoords({ left: x, top: y })?.pos;
+    const image = view.state.schema.nodes['image']?.create();
+    if (at === undefined || !image) return view.state.selection.from;
+
+    const $at = view.state.doc.resolve(at);
+    let boundary = at;
+    if ($at.parent.isTextblock) {
+        const block = view.nodeDOM($at.before());
+        const rect = block instanceof Element ? block.getBoundingClientRect() : null;
+        boundary = rect && y < rect.top + rect.height / 2 ? $at.before() : $at.after();
+    }
+
+    return dropPoint(view.state.doc, boundary, new Slice(Fragment.from(image), 0, 0)) ?? at;
+}
+
+function Toolbar({ editor, label, id, libraryUrl }: { editor: Editor; label: string; id: string; libraryUrl: string }) {
     const state = useEditorState({
         editor,
         selector: ({ editor }) => ({
@@ -78,6 +203,7 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
         }),
     });
     const [linking, setLinking] = useState(false);
+    const [picking, setPicking] = useState(false);
 
     const chain = () => editor.chain().focus();
 
@@ -149,10 +275,47 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
                     “ Quote
                 </ToolButton>
                 <Separator />
-                <ToolButton label="Link" active={state.link || linking} onClick={() => setLinking((open) => !open)}>
+                <ToolButton
+                    label="Link"
+                    active={state.link || linking}
+                    onClick={() => {
+                        setPicking(false);
+                        setLinking((open) => !open);
+                    }}
+                >
                     Link
                 </ToolButton>
+                <ToolButton
+                    label="Image"
+                    active={picking}
+                    onClick={() => {
+                        setLinking(false);
+                        setPicking((open) => !open);
+                    }}
+                >
+                    Image
+                </ToolButton>
             </div>
+            {picking && (
+                <div className="border-t border-zinc-200 p-2">
+                    <ImagePicker
+                        name={`${id}-image`}
+                        label="Insert an image from the library"
+                        libraryUrl={libraryUrl}
+                        value={null}
+                        onChange={(mediaId) => {
+                            if (mediaId !== null) chain().insertContent({ type: 'image', attrs: { mediaId } }).run();
+                        }}
+                        error={undefined}
+                        open
+                        onOpenChange={(open) => {
+                            setPicking(open);
+                            // After the picker unmounts, which TipTap's focus() waits for.
+                            if (!open) editor.commands.focus();
+                        }}
+                    />
+                </div>
+            )}
             {linking && (
                 <LinkForm
                     key={state.href}
