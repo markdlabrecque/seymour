@@ -40,7 +40,9 @@ impl From<Article> for Summary {
 }
 
 fn newest_first(found: Builder<Article>) -> Builder<Article> {
-    found.order_by(Article::published_at.desc()).order_by(Article::id.desc())
+    found
+        .order_by(Article::published_at.desc())
+        .order_by(Article::id.desc())
 }
 
 fn row(mut article: Article, image: Option<PublicImage>) -> Row {
