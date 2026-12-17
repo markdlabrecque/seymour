@@ -88,11 +88,7 @@ async fn a_chosen_front_page_is_titled_by_the_saved_name(app: Application) -> la
         .await
         .assert_redirect_to("/admin/settings");
 
-    app.get("/")
-        .await
-        .assert_head()
-        .title(NAME)
-        .meta("og:title", NAME);
+    app.get("/").await.assert_head().title(NAME).meta("og:title", NAME);
     Ok(())
 }
 
