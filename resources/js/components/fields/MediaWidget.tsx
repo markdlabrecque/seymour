@@ -12,7 +12,7 @@ import FieldError, { errorId } from './FieldError';
 import type { WidgetProps } from './types';
 
 const button =
-    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-40 disabled:hover:bg-white';
+    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-white';
 
 /** A page of the library, as `GET /admin/media` sends it to a picker. */
 interface LibraryPage {
@@ -246,11 +246,8 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                                         onClick={() => pick(item)}
                                         className="block w-full overflow-hidden rounded-md border border-zinc-200 bg-zinc-100 text-left hover:border-zinc-500 focus-visible:outline-2 focus-visible:outline-zinc-900 aria-pressed:border-zinc-900 aria-pressed:ring-2 aria-pressed:ring-zinc-900"
                                     >
-                                        <MediaPreview
-                                            item={item}
-                                            sizes="(min-width: 640px) 10rem, 50vw"
-                                            className="aspect-4/3 h-auto w-full object-contain"
-                                        />
+                                        {/* No srcset: on a high-density phone each tile would pick a larger copy. */}
+                                        <MediaPreview item={item} className="aspect-4/3 h-auto w-full object-contain" />
                                         <span className="block truncate bg-white px-2 py-1 text-xs text-zinc-600">
                                             {item.alt || item.originalName || `${item.width} × ${item.height}`}
                                         </span>
@@ -261,18 +258,23 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                     )}
                     {items !== null && (library.lastPage > 1 || library.currentPage > 1) && (
                         <nav aria-label="Library pages" className="flex flex-wrap items-center gap-2">
+                            {/* aria-disabled, not disabled, so focus stays on the button at the first or last page. */}
                             <button
                                 type="button"
-                                disabled={library.currentPage <= 1}
-                                onClick={() => library.goTo(library.currentPage - 1)}
+                                aria-disabled={library.currentPage <= 1}
+                                onClick={() => {
+                                    if (library.currentPage > 1) library.goTo(library.currentPage - 1);
+                                }}
                                 className={button}
                             >
                                 Previous
                             </button>
                             <button
                                 type="button"
-                                disabled={library.currentPage >= library.lastPage}
-                                onClick={() => library.goTo(library.currentPage + 1)}
+                                aria-disabled={library.currentPage >= library.lastPage}
+                                onClick={() => {
+                                    if (library.currentPage < library.lastPage) library.goTo(library.currentPage + 1);
+                                }}
                                 className={button}
                             >
                                 Next

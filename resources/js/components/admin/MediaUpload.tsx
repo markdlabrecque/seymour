@@ -176,8 +176,8 @@ export function AltFields({ id, alt, decorative, onAlt, onDecorative, error }: A
 
 interface MediaPreviewProps {
     item: MediaItem;
-    /** How wide the image is drawn, for the browser to pick a copy. */
-    sizes: string;
+    /** How wide the image is drawn, for the browser to pick a copy. Without it, only the smallest copy loads. */
+    sizes?: string;
     className?: string;
 }
 
@@ -186,8 +186,8 @@ export function MediaPreview({ item, sizes, className }: MediaPreviewProps) {
     return (
         <img
             src={item.previewUrl}
-            srcSet={item.previewSrcset ?? undefined}
-            sizes={item.previewSrcset ? sizes : undefined}
+            srcSet={sizes ? (item.previewSrcset ?? undefined) : undefined}
+            sizes={sizes && item.previewSrcset ? sizes : undefined}
             alt={mediaDescription(item)}
             width={item.width}
             height={item.height}
