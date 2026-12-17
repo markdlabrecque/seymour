@@ -57,4 +57,7 @@ jobs:
                   cache: npm
 
             - name: Run every check
+              env:
+                  # The backup scripts dump through this container instead of compose's.
+                  SEYMOUR_DB_CONTAINER: ${{ job.services.postgres.id }}
               run: scripts/check
