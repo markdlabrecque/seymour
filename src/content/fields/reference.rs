@@ -12,6 +12,12 @@ use crate::content::{ContentType, Field, FieldConfig, FieldError, Publishable};
 /// A content type that a [`Reference`] can point at.
 pub trait Referenceable: ContentType + Model<Key = u64> {}
 
+/// Where entries of type `T` are searched by title, as `admin::entry_options` registers it.
+#[must_use]
+pub fn options_url<T: ContentType>() -> String {
+    format!("/admin/{}/options", T::ADMIN_PATH)
+}
+
 /// An optional link to another entry, stored as its key in a foreign key column.
 ///
 /// The target type needs its options route, `admin::entry_options::routes::<T>`, which the
@@ -90,7 +96,7 @@ where
 
     fn config(&self, entry: Option<&M>) -> ReferenceConfig {
         ReferenceConfig {
-            options_url: format!("/admin/{}/options", T::ADMIN_PATH),
+            options_url: options_url::<T>(),
             excluded_id: Self::own_key(entry),
         }
     }

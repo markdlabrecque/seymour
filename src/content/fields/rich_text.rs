@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use super::media::LIBRARY_URL;
 use super::public_images_by_id;
+use super::reference::options_url;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
-use crate::models::Media;
+use crate::models::{Article, Media, Page};
 use crate::support::RichText;
 
 /// A document from the rich-text editor, limited to the nodes and marks [`RichText`] allows.
@@ -43,6 +44,8 @@ impl<M, V: RichTextColumn> RichTextField<M, V> {
 pub struct RichTextConfig {
     /// Where the editor picks images from, as the media widget does.
     pub library_url: String,
+    /// Where the link box searches entries by title, one options route per type.
+    pub link_options_urls: Vec<String>,
 }
 
 impl FieldConfig for RichTextConfig {
@@ -72,6 +75,7 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
     fn config(&self, _entry: Option<&M>) -> RichTextConfig {
         RichTextConfig {
             library_url: LIBRARY_URL.to_owned(),
+            link_options_urls: vec![options_url::<Article>(), options_url::<Page>()],
         }
     }
 
@@ -186,7 +190,6 @@ impl RichTextColumn for RichText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Article;
 
     fn body() -> RichTextField<Article, RichText> {
         RichTextField::new(Article::body, "Body").not_blank("Write something.")
