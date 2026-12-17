@@ -1,6 +1,6 @@
 //! Issue #108: editors choose the order of the pages in the public header.
 
-#[path = "../database/migrations/2026_12_17_120000_add_nav_position_to_pages_table.rs"]
+#[path = "../database/migrations/2026_12_17_220000_add_nav_position_to_pages_table.rs"]
 mod add_nav_position;
 
 use app::models::{Page, User};
