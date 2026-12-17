@@ -9,7 +9,10 @@ export default function SlugWidget({ schema, value, onChange, error, source }: W
     const { name, label, config } = schema;
     const hintId = `${name}-hint`;
     // Whether the slug is the editor's own words, which nothing may replace.
-    const [typed, setTyped] = useState(false);
+    // A form restored from a browser copy arrives with an address the title may not give.
+    const [typed, setTyped] = useState(
+        () => source !== undefined && value !== '' && value !== slugify(source, config.maxLength),
+    );
     // Just cleared, with the cursor still in it: filling now would put back what the editor is replacing.
     const [cleared, setCleared] = useState(false);
     const filled =

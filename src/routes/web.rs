@@ -3,6 +3,7 @@ use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
 use crate::http::handlers::{admin, articles, feed, home, pages, robots, sessions, sitemap};
+use crate::http::middleware::reject_signed_out_writes;
 use crate::models::{Article, Page, Tag};
 
 /// Top-level addresses the site uses itself, which a page served at `/{slug}` could never have.
@@ -45,6 +46,8 @@ pub fn routes(route: &mut Router) {
 
     route
         .prefix("/admin")
+        // Before `Authenticate`, which would answer first with a redirect...
+        .middleware(reject_signed_out_writes)
         .middleware(Authenticate)
         .with_head(Head::new().robots(Robots::None))
         .group(|route| {

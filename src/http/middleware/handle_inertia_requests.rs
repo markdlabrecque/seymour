@@ -13,7 +13,7 @@ impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user = request.user::<User>().await?;
         let admin_nav = user.as_ref().map(|_| admin::nav());
-        let user = user.map(|user| json!({ "name": user.name, "email": user.email }));
+        let user = user.map(|user| json!({ "id": user.id, "name": user.name, "email": user.email }));
 
         // The admin has its own navigation.
         let is_admin = request.resembles("admin") || request.resembles("admin/*");

@@ -1,6 +1,8 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useId, useState, type FormEvent } from 'react';
 
+import SaveFailure from '@/components/admin/SaveFailure';
+import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm } from '@/components/admin/useUnsavedWarning';
 import type { Publication } from '@/components/fields/schema';
 import { formatLocalTime, useTimeZone } from '@/lib/date';
@@ -29,6 +31,7 @@ export default function PublicationControls({ url, publicUrl, previewUrl, public
     const panelId = useId();
     const [scheduling, setScheduling] = useState(false);
     const timeZone = useTimeZone();
+    const { failure, visitOptions } = useSaveFailure();
 
     // A plain link: a new tab keeps the form, and its unsaved changes, in this one.
     const preview = previewUrl && (
@@ -50,9 +53,15 @@ export default function PublicationControls({ url, publicUrl, previewUrl, public
                         View public page
                     </Link>
                 )}
-                <button type="button" disabled={saving} onClick={() => router.delete(url, visit)} className={secondary}>
+                <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => router.delete(url, { ...visit, ...visitOptions('Not unpublished', 'Unpublish') })}
+                    className={secondary}
+                >
                     Unpublish
                 </button>
+                <SaveFailure failure={failure} />
             </div>
         );
     }
@@ -66,9 +75,17 @@ export default function PublicationControls({ url, publicUrl, previewUrl, public
                     </p>
                 )}
                 {preview}
-                <button type="button" disabled={saving} onClick={() => router.delete(url, visit)} className={secondary}>
+                <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                        router.delete(url, { ...visit, ...visitOptions('Schedule not cancelled', 'Cancel schedule') })
+                    }
+                    className={secondary}
+                >
                     Cancel schedule
                 </button>
+                <SaveFailure failure={failure} />
             </div>
         );
     }
@@ -100,7 +117,7 @@ export default function PublicationControls({ url, publicUrl, previewUrl, public
                     aria-disabled={blocked}
                     aria-describedby={unsaved ? reasonId : undefined}
                     onClick={() => {
-                        if (!blocked) router.post(url, {}, visit);
+                        if (!blocked) router.post(url, {}, { ...visit, ...visitOptions('Not published', 'Publish') });
                     }}
                     className={`${button} ${
                         blocked
@@ -114,8 +131,16 @@ export default function PublicationControls({ url, publicUrl, previewUrl, public
             <output id={reasonId} className="text-sm text-amber-800">
                 {unsaved ? unsavedReason : ''}
             </output>
+            <SaveFailure failure={failure} />
             {canSchedule && scheduling && (
-                <ScheduleForm id={panelId} url={url} timeZone={timeZone} blocked={blocked} reasonId={reasonId} />
+                <ScheduleForm
+                    id={panelId}
+                    url={url}
+                    timeZone={timeZone}
+                    blocked={blocked}
+                    reasonId={reasonId}
+                    options={{ ...visit, ...visitOptions('Not scheduled', 'Schedule publishing') }}
+                />
             )}
         </div>
     );
@@ -127,9 +152,10 @@ interface ScheduleProps {
     timeZone: string | null;
     blocked: boolean;
     reasonId: string;
+    options: typeof visit & ReturnType<ReturnType<typeof useSaveFailure>['visitOptions']>;
 }
 
-function ScheduleForm({ id, url, timeZone, blocked, reasonId }: ScheduleProps) {
+function ScheduleForm({ id, url, timeZone, blocked, reasonId, options }: ScheduleProps) {
     const inputId = useId();
     const zoneId = useId();
     const errorId = useId();
@@ -149,7 +175,7 @@ function ScheduleForm({ id, url, timeZone, blocked, reasonId }: ScheduleProps) {
         }
 
         form.transform(() => ({ publish_at: chosen.toISOString() }));
-        form.post(url, visit);
+        form.post(url, options);
     }
 
     return (
