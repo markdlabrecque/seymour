@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 
 use crate::content::Publishable;
 use crate::content::fields::{PublicImage, public_images_by_id};
-use crate::models::Article;
+use crate::models::{Article, site_name};
 use crate::support::{site_url, xml};
 
 const ENTRIES: u64 = 20;
@@ -27,7 +27,7 @@ pub async fn show() -> laravel::Result<Response> {
         .into_iter()
         .map(|(id, image)| (id, absolute(image)))
         .collect();
-    let name = xml::escape(&laravel::config().app.name);
+    let name = xml::escape(&site_name().await?);
     let home = xml::escape(&site_url("/"));
     let own = xml::escape(&site_url("/feed.xml"));
     // Atom requires a date even of an empty feed.

@@ -42,7 +42,7 @@ npm install
 npm run dev                          # server, queue worker and Vite, at http://localhost:8000
 ```
 
-The site's name in page titles and link previews comes from `APP_NAME`. If your `.env` still has `APP_NAME=Laravel`, change it to `APP_NAME=Seymour`.
+The site's name, in the header, page titles, link previews and the feed, is set under Admin → Settings. Until it is saved there it is `APP_NAME`, which emails and the terminal keep using. If your `.env` still has `APP_NAME=Laravel`, change it to `APP_NAME=Seymour`.
 
 Published dates show their day in the site's time zone, `SITE_TIMEZONE` (an IANA name such as `Europe/London`). Left empty, it is the server's own zone, or UTC when that can't be read. An unknown name stops the app at start.
 

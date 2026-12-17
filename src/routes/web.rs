@@ -53,8 +53,15 @@ pub fn routes(route: &mut Router) {
         .group(|route| {
             route.redirect("/", "/admin/articles");
 
-            route.get("/account", admin::account::edit);
+            route
+                .get("/account", admin::account::edit)
+                .with_head(Head::new().title("Account"));
             route.put("/account", admin::account::update);
+
+            route
+                .get("/settings", admin::settings::edit)
+                .with_head(Head::new().title("Settings"));
+            route.put("/settings", admin::settings::update);
 
             admin::entries::routes::<Article, _, _>(route, admin::home);
             admin::entry_publication::routes::<Article>(route);
