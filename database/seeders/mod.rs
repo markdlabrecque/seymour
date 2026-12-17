@@ -149,9 +149,20 @@ pub async fn database() -> laravel::Result<()> {
     create!(Page {
         title: "Colophon",
         slug: "colophon",
-        body: body(&[p(
-            "The pages use the system sans-serif font and are styled with Tailwind. The picture used in this demo is an original drawing.",
-        )])?,
+        body: body(&[
+            p("The pages use the system sans-serif font and are styled with Tailwind. The picture used in this demo is an original drawing."),
+            json!({ "type": "paragraph", "content": [
+                { "type": "text", "text": "The assets are built with " },
+                { "type": "text", "text": "npm run build", "marks": [{ "type": "code" }] },
+                { "type": "text", "text": ", " },
+                { "type": "text", "text": "by hand", "marks": [{ "type": "strike" }] },
+                { "type": "text", "text": " in CI." },
+            ] }),
+            json!({ "type": "horizontalRule" }),
+            json!({ "type": "codeBlock", "attrs": { "language": "sh" }, "content": text(
+                "npm ci\nnpm run build -- --mode production --outDir public/build --emptyOutDir --logLevel info --sourcemap false",
+            ) }),
+        ])?,
         status: Status::Published,
         published_at: at("2026-08-04T12:00:00Z")?,
         created_at: at("2026-08-04T10:00:00Z")?,

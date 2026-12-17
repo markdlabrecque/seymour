@@ -127,3 +127,21 @@ async fn public_pages_carry_no_preview(app: Application) -> laravel::Result<()> 
     }
     Ok(())
 }
+
+// GH-103
+#[laravel::test]
+async fn a_draft_preview_draws_code_blocks_and_dividers(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let body: RichText = serde_json::from_value(serde_json::json!({ "type": "doc", "content": [
+        { "type": "horizontalRule" },
+        { "type": "codeBlock", "attrs": { "language": "c#" }, "content": [{ "type": "text", "text": "a < b" }] },
+    ] }))?;
+    let draft = create!(Article::factory() { body }).await?;
+
+    app.get(format!("/admin/articles/{}/preview", draft.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("bodyHtml", "<hr><pre><code class=\"language-c#\">a &lt; b</code></pre>");
+    Ok(())
+}

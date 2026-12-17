@@ -86,6 +86,13 @@ async fn the_demo_pages_show_one_in_the_navigation_and_keep_a_draft_hidden(app: 
         .has_count("image_texts", 2)
         .equals("image_texts.0.image.url", image.as_str())
         .equals("image_texts.1.image", serde_json::Value::Null);
+    // GH-103: the colophon shows code, a divider and a long line that scrolls on a phone.
+    app.get("/colophon")
+        .await
+        .assert_inertia()
+        .satisfies("body", |body: String| {
+            body.contains("<pre><code class=\"language-sh\">") && body.contains("<hr>") && body.contains("<s>")
+        });
     app.get("/contact").await.assert_not_found();
     Ok(())
 }

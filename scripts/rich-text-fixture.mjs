@@ -11,7 +11,7 @@ import { richTextExtensions, storedJson } from '../resources/js/components/rich-
 const fixture = fileURLToPath(new URL('../tests/fixtures/rich-text-editor.json', import.meta.url));
 const schema = getSchema(richTextExtensions);
 
-const { bold, italic, link } = schema.marks;
+const { bold, italic, link, code, strike } = schema.marks;
 const text = (value, marks = []) => schema.text(value, marks);
 const paragraph = (...content) => schema.nodes.paragraph.create(null, content);
 const item = (...content) => schema.nodes.listItem.create(null, content);
@@ -32,6 +32,17 @@ const doc = schema.nodes.doc.create(null, [
         schema.nodes.hardBreak.create(),
         text('mail', [link.create({ href: 'mailto:editor@example.com' }), italic.create()]),
     ),
+    paragraph(
+        text('Run '),
+        text('npm <run> & build', [code.create()]),
+        text(', not '),
+        text('make', [strike.create()]),
+        text(' or '),
+        text('both', [bold.create(), strike.create()]),
+    ),
+    schema.nodes.horizontalRule.create(),
+    schema.nodes.codeBlock.create({ language: 'rust' }, [text('fn main() {\n    println!("<script>&</script>");\n}')]),
+    schema.nodes.codeBlock.create(null, [text('  plain\n\ntext')]),
     schema.nodes.heading.create({ level: 3 }, [text('A smaller heading')]),
     schema.nodes.bulletList.create(null, [
         item(paragraph(text('One'))),

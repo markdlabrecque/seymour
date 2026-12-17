@@ -54,4 +54,20 @@
     .prose-body figcaption {
         @apply mt-2 text-sm text-zinc-500;
     }
+    .prose-body :not(pre) > code {
+        @apply rounded bg-zinc-100 px-1 font-mono text-[0.9em];
+    }
+    /* A long line scrolls inside the block, so a phone-wide page doesn't widen. */
+    .prose-body pre {
+        @apply max-w-full overflow-x-auto rounded-md bg-zinc-100 p-4 font-mono text-sm leading-6 whitespace-pre;
+    }
+    .prose-body pre code {
+        @apply bg-transparent p-0;
+    }
+    .prose-body hr {
+        @apply my-8 border-0 border-t border-zinc-200;
+    }
+    .prose-body s {
+        @apply line-through;
+    }
 }

@@ -42,6 +42,21 @@ pub enum Block {
     Image {
         attrs: ImageAttrs,
     },
+    /// Plain text drawn as it was typed, keeping its spaces and line breaks.
+    CodeBlock {
+        #[serde(default)]
+        attrs: CodeBlockAttrs,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        content: Vec<CodeText>,
+    },
+    HorizontalRule {},
+}
+
+/// The text of a code block, which carries no marks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum CodeText {
+    Text { text: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,6 +85,8 @@ pub enum Inline {
 pub enum Mark {
     Bold,
     Italic,
+    Strike,
+    Code,
     Link { attrs: LinkAttrs },
 }
 
@@ -107,6 +124,19 @@ pub struct ImageAttrs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption: Option<Caption>,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodeBlockAttrs {
+    #[serde(default)]
+    pub language: Option<CodeLanguage>,
+}
+
+/// A code block's language, such as `rust` or `c++`: up to [`CodeLanguage::MAX_CHARS`] letters,
+/// digits, `+`, `#` or `-`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CodeLanguage(String);
 
 /// An image's caption: one line of at most [`Caption::MAX_CHARS`] characters.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,12 +265,14 @@ impl Block {
             Self::BulletList { content } | Self::OrderedList { content, .. } => content.iter().all(ListItem::is_blank),
             Self::Blockquote { content } => content.iter().all(Self::is_blank),
             Self::Image { .. } => false,
+            Self::CodeBlock { content, .. } => content.iter().all(|CodeText::Text { text }| text.trim().is_empty()),
+            Self::HorizontalRule {} => true,
         }
     }
 
     fn collect_media_ids(&self, ids: &mut Vec<u64>) {
         match self {
-            Self::Paragraph { .. } | Self::Heading { .. } => {}
+            Self::Paragraph { .. } | Self::Heading { .. } | Self::CodeBlock { .. } | Self::HorizontalRule {} => {}
             Self::BulletList { content } | Self::OrderedList { content, .. } => {
                 for ListItem::ListItem { content } in content {
                     for block in content {
@@ -282,7 +314,13 @@ impl Block {
                 }
             }
             // A caption leans on its image, so without the image it would read oddly.
-            Self::Image { .. } => {}
+            Self::Image { .. } | Self::HorizontalRule {} => {}
+            Self::CodeBlock { content, .. } => {
+                for CodeText::Text { text: run } in content {
+                    text.push_str(run);
+                }
+                text.push(' ');
+            }
         }
     }
 
@@ -316,6 +354,20 @@ impl Block {
                     write_figure(html, image, attrs.caption.as_ref());
                 }
             }
+            Self::CodeBlock { attrs, content } => {
+                html.push_str("<pre><code");
+                if let Some(language) = &attrs.language {
+                    html.push_str(" class=\"language-");
+                    escape_into(html, &language.0);
+                    html.push('"');
+                }
+                html.push('>');
+                for CodeText::Text { text } in content {
+                    escape_into(html, text);
+                }
+                html.push_str("</code></pre>");
+            }
+            Self::HorizontalRule {} => html.push_str("<hr>"),
         }
     }
 }
@@ -348,6 +400,8 @@ impl Inline {
         });
         let bold = marks.contains(&Mark::Bold);
         let italic = marks.contains(&Mark::Italic);
+        let strike = marks.contains(&Mark::Strike);
+        let code = marks.contains(&Mark::Code);
 
         if let Some(href) = link {
             html.push_str("<a href=\"");
@@ -360,7 +414,19 @@ impl Inline {
         if italic {
             html.push_str("<em>");
         }
+        if strike {
+            html.push_str("<s>");
+        }
+        if code {
+            html.push_str("<code>");
+        }
         escape_into(html, text);
+        if code {
+            html.push_str("</code>");
+        }
+        if strike {
+            html.push_str("</s>");
+        }
         if italic {
             html.push_str("</em>");
         }
@@ -427,6 +493,32 @@ impl TryFrom<String> for Href {
 impl From<Href> for String {
     fn from(href: Href) -> Self {
         href.0
+    }
+}
+
+impl CodeLanguage {
+    pub const MAX_CHARS: usize = 32;
+}
+
+impl TryFrom<String> for CodeLanguage {
+    type Error = String;
+
+    fn try_from(language: String) -> Result<Self, Self::Error> {
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '#' | '-');
+        if language.is_empty() || language.len() > Self::MAX_CHARS || !language.chars().all(allowed) {
+            return Err(format!(
+                "a code language must be 1 to {} letters, digits, +, # or -",
+                Self::MAX_CHARS
+            ));
+        }
+
+        Ok(Self(language))
+    }
+}
+
+impl From<CodeLanguage> for String {
+    fn from(language: CodeLanguage) -> Self {
+        language.0
     }
 }
 
@@ -561,7 +653,13 @@ mod tests {
                     { "type": "hardBreak" },
                     { "type": "text", "text": "both", "marks": [{ "type": "bold" }, { "type": "italic" }] },
                     { "type": "text", "text": "link", "marks": [{ "type": "link", "attrs": { "href": "/about" } }] },
+                    { "type": "text", "text": "gone", "marks": [{ "type": "strike" }] },
+                    { "type": "text", "text": "x", "marks": [{ "type": "code" }] },
                 ] },
+                { "type": "horizontalRule" },
+                { "type": "codeBlock", "attrs": { "language": "c++" }, "content": [{ "type": "text", "text": "a" }] },
+                { "type": "codeBlock", "attrs": { "language": null }, "content": [{ "type": "text", "text": "b" }] },
+                { "type": "codeBlock" },
                 { "type": "bulletList", "content": [
                     { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "a" }] }] },
                 ] },
@@ -577,7 +675,12 @@ mod tests {
             body.to_html(),
             concat!(
                 "<h2>Intro</h2>",
-                "<p><strong>bold</strong><br><strong><em>both</em></strong><a href=\"/about\">link</a></p>",
+                "<p><strong>bold</strong><br><strong><em>both</em></strong><a href=\"/about\">link</a>",
+                "<s>gone</s><code>x</code></p>",
+                "<hr>",
+                "<pre><code class=\"language-c++\">a</code></pre>",
+                "<pre><code>b</code></pre>",
+                "<pre><code></code></pre>",
                 "<ul><li><p>a</p></li></ul>",
                 "<ol start=\"3\"><li><p>c</p></li></ol>",
                 "<blockquote><p>q</p></blockquote>",
@@ -598,6 +701,28 @@ mod tests {
         assert_eq!(
             href.to_html(),
             "<p><a href=\"/search?q=&quot;&gt;&lt;script&gt;&amp;x\">here</a></p>"
+        );
+        Ok(())
+    }
+
+    // GH-103: code is drawn as text, with its spaces and line breaks kept.
+    #[test]
+    fn it_escapes_code_and_keeps_its_whitespace() -> serde_json::Result<()> {
+        let body = decode(json!({ "type": "doc", "content": [
+            { "type": "codeBlock", "attrs": { "language": "html" }, "content": [
+                { "type": "text", "text": "<script>\n  a && b\n</script>" },
+            ] },
+            { "type": "paragraph", "content": [
+                { "type": "text", "text": "<b>&</b>", "marks": [{ "type": "code" }, { "type": "strike" }] },
+            ] },
+        ] }))?;
+
+        assert_eq!(
+            body.to_html(),
+            concat!(
+                "<pre><code class=\"language-html\">&lt;script&gt;\n  a &amp;&amp; b\n&lt;/script&gt;</code></pre>",
+                "<p><s><code>&lt;b&gt;&amp;&lt;/b&gt;</code></s></p>",
+            )
         );
         Ok(())
     }
@@ -645,10 +770,32 @@ mod tests {
             json!({ "type": "doc", "content": [{ "type": "paragraph", "onclick": "x", "content": [] }] }),
             json!({ "type": "doc", "content": [{ "type": "orderedList", "attrs": { "start": 1, "type": "a" }, "content": [] }] }),
             json!("<p>Hello</p>"),
+            code_block(&json!({ "language": "rust", "theme": "x" }), &json!([])),
+            code_block(&json!({ "language": "c.cpp" }), &json!([])),
+            code_block(&json!({ "language": "" }), &json!([])),
+            code_block(&json!({ "language": "a".repeat(33) }), &json!([])),
+            code_block(
+                &json!({ "language": null }),
+                &json!([{ "type": "text", "text": "x", "marks": [{ "type": "bold" }] }]),
+            ),
+            code_block(&json!({ "language": null }), &json!([{ "type": "hardBreak" }])),
+            json!({ "type": "doc", "content": [{ "type": "horizontalRule", "attrs": {} }] }),
         ];
 
         for body in rejected {
             assert!(decode(body.clone()).is_err(), "{body} should be rejected");
+        }
+    }
+
+    fn code_block(attrs: &Value, content: &Value) -> Value {
+        json!({ "type": "doc", "content": [{ "type": "codeBlock", "attrs": attrs, "content": content }] })
+    }
+
+    #[test]
+    fn it_accepts_code_languages_of_letters_digits_and_signs() {
+        for language in ["rust", "c++", "c#", "objective-c", "x86", &"a".repeat(32)] {
+            let body = code_block(&json!({ "language": language }), &json!([]));
+            assert!(decode(body).is_ok(), "{language} should be allowed");
         }
     }
 
@@ -671,10 +818,19 @@ mod tests {
                     { "type": "listItem", "content": [{ "type": "paragraph", "content": [text("Water")] }] },
                 ] },
                 { "type": "blockquote", "content": [{ "type": "paragraph", "content": [text("Wait.")] }] },
+                { "type": "horizontalRule" },
+                { "type": "codeBlock", "content": [text("bake\n  --hot")] },
+                { "type": "paragraph", "content": [
+                    text("Eat "),
+                    { "type": "text", "text": "now", "marks": [{ "type": "code" }] },
+                ] },
             ],
         }))?;
 
-        assert_eq!(body.excerpt(160), "Intro Bread takes time. Flour Water Wait.");
+        assert_eq!(
+            body.excerpt(160),
+            "Intro Bread takes time. Flour Water Wait. bake --hot Eat now"
+        );
         assert_eq!(body.excerpt(11), "Intro Bread");
         assert_eq!(body.excerpt(10), "Intro");
         assert_eq!(RichText::paragraph("Überlang").excerpt(4), "Über");
@@ -756,6 +912,21 @@ mod tests {
         assert!(decode(json!({ "type": "doc", "content": [{ "type": "paragraph" }] }))?.is_blank());
         assert!(decode(doc_with_paragraph(&json!({ "type": "text", "text": "  " })))?.is_blank());
         assert!(!RichText::paragraph("Hello").is_blank());
+        assert!(decode(json!({ "type": "doc", "content": [{ "type": "horizontalRule" }] }))?.is_blank());
+        assert!(
+            decode(code_block(
+                &json!({ "language": "sh" }),
+                &json!([{ "type": "text", "text": " \n " }])
+            ))?
+            .is_blank()
+        );
+        assert!(
+            !decode(code_block(
+                &json!({ "language": null }),
+                &json!([{ "type": "text", "text": "x" }])
+            ))?
+            .is_blank()
+        );
         Ok(())
     }
 }

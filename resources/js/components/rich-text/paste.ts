@@ -1,5 +1,5 @@
 /** Elements that stay with their text when a table cell is flattened; every other element is unwrapped. */
-const KEPT_IN_CELLS = 'a, b, strong, i, em';
+const KEPT_IN_CELLS = 'a, b, strong, i, em, code, s, del, strike';
 
 /**
  * Reshapes pasted HTML into what the body's schema keeps: headings at the two levels it has,
@@ -11,6 +11,9 @@ export function cleanPastedHtml(html: string): { html: string; droppedImages: nu
 
     const images = body.querySelectorAll('img');
     images.forEach((image) => image.remove());
+
+    // Some pages break code lines with `<br>`, which would otherwise split the block.
+    body.querySelectorAll('pre br').forEach((lineBreak) => lineBreak.replaceWith('\n'));
 
     body.querySelectorAll('h1').forEach((heading) => rename(document, heading, 'h2'));
     body.querySelectorAll('h4, h5, h6').forEach((heading) => rename(document, heading, 'h3'));
