@@ -177,6 +177,7 @@ Body images (GH-86):
 - Saving a body that names an id missing from the library is refused at the field (`KnownMedia`). The editor says such an image could not be loaded, with a Remove button, so the body can be saved again.
 - In the editor, the toolbar's Image button opens the library picker. Pasting or dropping an image file (JPEG, PNG, GIF, WebP, BMP or HEIC) opens a panel above the text that asks for alt text, or Decorative, and uploads once it has one, through `POST /admin/media` with the same limits and errors as the Media page, and inserts the image where it was pasted, or between the blocks where it was dropped. Cancel inserts nothing. A paste that carries text is pasted as text, even when a picture of it comes along, as from a spreadsheet.
 - Pasted text is reshaped by `cleanPastedHtml` (`resources/js/components/rich-text/paste.ts`): an `h1` becomes an h2, `h4` to `h6` become h3, each table row becomes one paragraph with its cells joined by ` | `, and images are left out. The editor then says how many pasted images were left out, since body images only come from the library.
+- Plain text pasted with no HTML beside it that holds a Markdown heading, list, quote, fence or link is converted by `markdown.ts` (GH-122) and reshaped the same way; HTML written in it stays text. One undo returns the text as written. Ctrl+Shift+V, and pasting inside code, never convert.
 
 ## 9. Deletion
 
