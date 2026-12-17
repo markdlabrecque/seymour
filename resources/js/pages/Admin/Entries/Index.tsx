@@ -77,7 +77,7 @@ export default function Index({ contentType, entries, links, statuses, searchesT
                 <ul className="mt-6 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
                     {entries.map((entry) => (
                         <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1 basis-80">
                                 <Link
                                     href={`${adminPath}/${entry.id}/edit`}
                                     className="font-medium break-words hover:underline underline-offset-4"
