@@ -1,7 +1,7 @@
 import EntryForm, { useEntryForm } from '@/components/admin/EntryForm';
 import PublicationControls from '@/components/admin/PublicationControls';
 import StatusBadge from '@/components/admin/StatusBadge';
-import { seenAfterPublication, seenIn } from '@/components/admin/version';
+import { heldNotice, seenAfterPublication, seenIn } from '@/components/admin/version';
 import type { ContentType, Entry, FieldSchema } from '@/components/fields/schema';
 import AdminLayout from '@/layouts/AdminLayout';
 import { useState } from 'react';
@@ -23,6 +23,10 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
     // Not read from the props at each save: a refused save brings newer props with it, and those
     // must not quietly pass the next one.
     const [seen, setSeen] = useState(() => seenIn(entry));
+    const [shown, setShown] = useState({ held, leftOut });
+    const notice = heldNotice(shown, seen, entry.updatedAt, { held, leftOut });
+    // The props are new objects at each visit, so compare what they say, or this never settles.
+    if (notice.held !== shown.held || notice.leftOut.join() !== shown.leftOut.join()) setShown(notice);
 
     return (
         <AdminLayout>
@@ -43,11 +47,11 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
                     />
                 )}
             </div>
-            {held && (
+            {notice.held && entry.publication?.status === 'published' && (
                 <p className="mt-4 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
                     This form shows edits that are not live yet. Visitors see the published version until you press
                     Publish changes.
-                    {leftOut.length > 0 && ` Left out, as it was deleted: ${leftOut.join(', ')}.`}
+                    {notice.leftOut.length > 0 && ` Left out, as it was deleted: ${notice.leftOut.join(', ')}.`}
                 </p>
             )}
             <div className="mt-6">
