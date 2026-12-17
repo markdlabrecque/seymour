@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import FieldError, { errorId } from './FieldError';
-import { ImagePicker, useMediaLibrary } from './MediaWidget';
+import { ImagePicker } from './MediaWidget';
 import { inputClass, type WidgetProps } from './types';
 
 interface Row {
@@ -30,10 +30,6 @@ export default function ImageTextWidget({ schema, value, onChange, errors }: Wid
     const rows = Array.isArray(value) ? (value as Row[]) : [];
     const [keys, setKeys] = useRowKeys(rows.length);
     const [notice, setNotice] = useState('');
-
-    // One read for every row: the first time a row holds an image or opens the library.
-    const [asked, setAsked] = useState(() => rows.some((row) => row.image_id !== null));
-    const library = useMediaLibrary(config.libraryUrl, () => asked);
 
     // An error's path counts the rows as they were sent, so each stays with its row when rows move.
     const signature = JSON.stringify(errors);
@@ -132,9 +128,7 @@ export default function ImageTextWidget({ schema, value, onChange, errors }: Wid
                                     name={`${name}.${index}`}
                                     row={row}
                                     libraryUrl={config.libraryUrl}
-                                    library={library}
                                     maxLength={config.maxLength}
-                                    onOpen={() => setAsked(true)}
                                     onChange={(part) =>
                                         onChange(
                                             rows.map((other, at) => (at === index ? { ...other, ...part } : other)),
@@ -173,9 +167,7 @@ interface RowInputsProps {
     name: string;
     row: Row;
     libraryUrl: string;
-    library: ReturnType<typeof useMediaLibrary>;
     maxLength: number;
-    onOpen: () => void;
     onChange: (part: Partial<Row>) => void;
     rowError: string | undefined;
     imageError: string | undefined;
@@ -194,15 +186,11 @@ function RowInputs(props: RowInputsProps) {
                     name={`${name}.image_id`}
                     label="Image"
                     libraryUrl={props.libraryUrl}
-                    library={props.library}
                     value={row.image_id}
                     onChange={(image) => onChange({ image_id: image })}
                     error={props.imageError}
                     open={open}
-                    onOpenChange={(next) => {
-                        if (next) props.onOpen();
-                        setOpen(next);
-                    }}
+                    onOpenChange={setOpen}
                 />
                 <div>
                     <label htmlFor={textId} className="block text-sm font-medium">

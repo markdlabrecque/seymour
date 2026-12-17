@@ -73,6 +73,7 @@ pub fn routes(route: &mut Router) {
                 .get("/media", admin::media::index)
                 .with_head(Head::new().title("Media"));
             route.post("/media", admin::media::store);
+            route.get("/media/{media}", admin::media::show);
             route.patch("/media/{media}", admin::media::update);
             route.delete("/media/{media}", admin::media::destroy);
             route.get("/media/{media}/entries", admin::media_entries::index);

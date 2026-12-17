@@ -29,6 +29,7 @@ async fn the_media_table_has_the_designed_columns(_app: Application) -> laravel:
             ("variants", false),
             ("created_at", true),
             ("updated_at", true),
+            ("original_name", true),
         ]
     );
     Ok(())
@@ -47,6 +48,7 @@ async fn new_media_is_not_decorative_and_has_no_variants(_app: Application) -> l
     .await?;
 
     assert_eq!(media.alt, None);
+    assert_eq!(media.original_name, None);
     assert!(!media.decorative);
     assert!(media.variants.is_empty());
     Ok(())

@@ -15,6 +15,10 @@ pub struct Media {
     pub width: u32,
     pub height: u32,
     pub alt: Option<String>,
+    /// The name of the file the editor uploaded, for finding it in the admin. Never part of a path,
+    /// and never shown on public pages. Media uploaded before it was kept has none.
+    #[default]
+    pub original_name: Option<String>,
     /// The image adds nothing for someone who can't see it, so pages give it an empty alt.
     #[default]
     pub decorative: bool,

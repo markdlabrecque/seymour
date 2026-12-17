@@ -295,3 +295,20 @@ async fn thirty_rows_with_images_take_two_queries(app: Application) -> laravel::
     assert_eq!(for_rows.len(), 2, "{for_rows:#?}");
     Ok(())
 }
+
+/// Issue #85: the uploaded file's name helps editors find it, and stays in the admin.
+#[laravel::test]
+async fn the_uploaded_file_name_never_reaches_the_page(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("public")?;
+    let user = User::factory().create().await?;
+    let media = create!(Media::factory() { original_name: Some("IMG_private-harbour-4417.png".to_owned()) }).await?;
+    let page = create!(Page::factory().published() { title: "Harbour" }).await?;
+    save(&app, &user, &page, json!([{ "image_id": media.id, "text": "Boats" }])).await;
+
+    let response = app.get(format!("/{}", page.slug)).await;
+    response.assert_ok();
+    response.assert_see("Boats");
+    response.assert_dont_see("private-harbour-4417");
+    response.assert_dont_see("originalName");
+    Ok(())
+}
