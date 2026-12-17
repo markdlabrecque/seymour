@@ -157,6 +157,56 @@ async fn markup_in_a_search_or_a_body_stays_text(app: Application) -> laravel::R
     Ok(())
 }
 
+// PostgreSQL's text search parser skips tags. A word written as a tag is found like any other,
+// however it is typed.
+#[laravel::test]
+async fn words_written_as_tags_are_found(app: Application) -> laravel::Result<()> {
+    let folding = create!(Article::factory().published() {
+        title: "The <dialog> element",
+        slug: "folding",
+        summary: Some("Goodbye <marquee>".to_owned()),
+        body: RichText::paragraph("Use <details> and <summary> tags, then close with </section>."),
+    })
+    .await?;
+    create!(ArticleImageText {
+        article_id: folding.id,
+        text: Some("A <figure> on a page".to_owned()),
+        position: 0_u64,
+    })
+    .await?;
+    create!(Page::factory().published() {
+        title: "The <template> element",
+        slug: "scripts",
+        body: RichText::paragraph("Type <script>prompt(1)</script> with care."),
+    })
+    .await?;
+
+    // The last two are `<details>` and `</section>` typed as tags.
+    for q in [
+        "dialog",
+        "marquee",
+        "details",
+        "section",
+        "figure",
+        "%3Cdetails%3E",
+        "%3C%2Fsection%3E",
+    ] {
+        assert_found(&app, q, &["The <dialog> element"]).await;
+    }
+    for q in ["template", "script", "prompt", "%3Cscript%3Eprompt"] {
+        assert_found(&app, q, &["The <template> element"]).await;
+    }
+    app.get("/search?q=section").await.assert_inertia().equals(
+        "results.0.extract",
+        json!([
+            { "text": "Goodbye <marquee> Use <details> and <summary> tags, then close with </", "marked": false },
+            { "text": "section", "marked": true },
+            { "text": ">. A <figure> on a page", "marked": false },
+        ]),
+    );
+    Ok(())
+}
+
 #[laravel::test]
 async fn no_match_keeps_the_search_and_a_long_one_is_cut(app: Application) -> laravel::Result<()> {
     article("Spring jobs", "spring-jobs", "Rake.").await?;

@@ -111,8 +111,7 @@ fn matching<M: Publishable + Model<Key = u64>>(q: &str) -> db::Builder {
             col("id"),
             col("published_at"),
             db::raw!("strpos(lower(title), lower({q})) > 0").alias("in_title"),
-            db::raw!("ts_rank(search_document({table}, id, search), plainto_tsquery(search_config(), {q}))")
-                .alias("rank"),
+            db::raw!("ts_rank(search_document({table}, id, search), search_query({q}))").alias("rank"),
         ))
         .filter(M::is_live())
         .filter(M::title_column().contains(q) | search::matches(table, q))
