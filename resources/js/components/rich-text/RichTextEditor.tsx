@@ -314,6 +314,7 @@ function Toolbar({
     return (
         <div
             ref={bar}
+            data-sticky-bar
             className="sticky top-0 z-10 max-h-[60svh] overflow-y-auto rounded-t-md border-b border-zinc-200 bg-white"
         >
             <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap gap-1 p-1.5">

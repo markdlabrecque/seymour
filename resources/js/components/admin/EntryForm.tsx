@@ -7,7 +7,7 @@ import SaveConflict from '@/components/admin/SaveConflict';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
-import { isSaveShortcut, useStickyInset } from '@/components/admin/stickyBars';
+import { isSaveShortcut, scrollToClear, stickyInsets, useStickyInset } from '@/components/admin/stickyBars';
 import { seenIn, type Seen } from '@/components/admin/version';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
@@ -80,6 +80,19 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         window.addEventListener('keydown', onKeyDown, true);
         return () => window.removeEventListener('keydown', onKeyDown, true);
     }, [form.processing, outdated]);
+
+    // The browser leaves a field the Save bar only partly covers where it is. The editor's caret and the
+    // bars' own controls look after themselves.
+    useEffect(() => {
+        function onKeyUp({ key, target }: KeyboardEvent) {
+            if (key !== 'Tab' || !(target instanceof HTMLElement) || !formElement.current?.contains(target)) return;
+            if (target.isContentEditable || target.closest('[data-sticky-bar]')) return;
+            const delta = scrollToClear(target.getBoundingClientRect(), window.innerHeight, stickyInsets());
+            if (delta !== 0) window.scrollBy(0, delta);
+        }
+        window.addEventListener('keyup', onKeyUp);
+        return () => window.removeEventListener('keyup', onKeyUp);
+    }, []);
 
     // The button that was pressed has gone, so the focus moves to the first field.
     useEffect(() => {
@@ -200,6 +213,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             )}
             <div
                 ref={saveBar}
+                data-sticky-bar
                 className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white p-3"
             >
                 <button
