@@ -639,7 +639,7 @@ If Phase 5 shows that Page needed core changes beyond a new field or field optio
 ### What Phase 8 built differently
 
 - **The first reference is an article's related article.** The field is `Reference<M, T>` on `Option<u64>`; there is no required form yet. Its rule is `Rule::exists_in` on the target's key, and `check` rejects the entry itself.
-- **Targets implement `Referenceable`**, a `ContentType` with a `u64` key. Its `title_column()`, on `ContentType` itself, is the column editors search, both here and in the admin lists. Its options route, `admin::entry_options::routes::<T>`, is registered per target type.
+- **Targets implement `Referenceable`**, a `ContentType` with a `u64` key. Its `title_column()`, on `ContentType` itself, is the column editors search, both here and in the admin lists. A type that sets `SEARCHES_TEXT` also has its text searched in its admin list (`src/content/search.rs`). Its options route, `admin::entry_options::routes::<T>`, is registered per target type.
 - **The options route also takes `?id=`**, because the form stores only an id and the widget needs that entry's title. It lists drafts, returns at most 20 matches by title, and `ReferenceConfig` carries `excludedId` so an entry isn't offered to itself.
 - **Public links come from `published_targets`, not `public_value`.** It takes a slice of entries and runs one query. It requires a `Publishable` target, and `Reference::public_value` is `null`, so `public_values` never names a draft.
 
