@@ -11,6 +11,9 @@ use super::entries;
 use crate::content::{Fields, Publishable};
 use crate::models::User;
 
+/// What a save of a live entry answers: it is held, not published.
+pub(super) const HELD_MESSAGE: &str = "Changes saved. Visitors see them once you press Publish changes.";
+
 /// Registers a publishable content type's held-edit routes under `/{M::ADMIN_PATH}`.
 #[track_caller]
 pub fn routes<M: Publishable>(route: &mut Router) {
@@ -31,7 +34,7 @@ pub async fn update<M: Publishable>(
     let (input, seen) = entries::form(&request)?;
     Fields::<M>::keep(input, &mut entry, seen, user.id).await?;
 
-    Ok(redirect!(entries::edit::<M>, &entry).with("status", "Edits held."))
+    Ok(redirect!(entries::edit::<M>, &entry).with("status", HELD_MESSAGE))
 }
 
 /// Publishes the sent values, which replaces any held copy.
@@ -40,7 +43,7 @@ pub async fn store<M: Publishable>(Bound(mut entry): Bound<M>, request: Request)
     let (input, seen) = entries::form(&request)?;
     Fields::<M>::save(input, &mut entry, seen).await?;
 
-    Ok(redirect!(entries::edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))
+    Ok(redirect!(entries::edit::<M>, &entry).with("status", "Changes published."))
 }
 
 pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>, request: Request) -> laravel::Result<Redirect> {
@@ -48,7 +51,7 @@ pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>, request: Reques
     let (_, seen): (Map<String, Value>, Timestamp) = entries::form(&request)?;
     Fields::<M>::discard(&mut entry, seen).await?;
 
-    Ok(redirect!(entries::edit::<M>, &entry).with("status", "Held edits discarded."))
+    Ok(redirect!(entries::edit::<M>, &entry).with("status", "Edits discarded. The form shows what is live."))
 }
 
 /// A draft or scheduled entry has nothing live to protect, so its saves go straight to it.

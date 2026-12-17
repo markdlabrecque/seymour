@@ -1,5 +1,6 @@
 //! Issue #109: the server holds edits to a live entry until they are published or discarded, and
 //! visitors see nothing of them before that.
+//! Issue #126: a save on a live entry is held, and the edit form opens on what is held.
 
 use app::content::{Fields, version};
 use app::models::{Article, HeldEdit, Media, Page, Status, Tag, User};
@@ -128,7 +129,8 @@ async fn publishing_shows_everything_sent_and_drops_the_copy(app: Application) -
         .acting_as(&user)
         .json(opened(&article, revised(&media, &tag)).await?)
         .await
-        .assert_redirect_to(format!("/admin/articles/{}/edit", article.id));
+        .assert_redirect_to(format!("/admin/articles/{}/edit", article.id))
+        .assert_session_has("status", "Changes published.");
 
     app.get("/articles/reading-list")
         .await
@@ -158,6 +160,7 @@ async fn a_failing_field_is_named_and_nothing_changes(app: Application) -> larav
         .await
         .assert_redirect();
     let copy = held_copy(&article).await?.map(|held| held.values);
+    let before = public_pages(&app).await;
 
     let mut blank = kept;
     blank["title"] = json!("");
@@ -169,6 +172,7 @@ async fn a_failing_field_is_named_and_nothing_changes(app: Application) -> larav
             .assert_invalid(&["title"]);
     }
 
+    assert_eq!(public_pages(&app).await, before);
     assert_eq!(Article::find_or_fail(article.id).await?.title, "Autumn list");
     assert_eq!(held_copy(&article).await?.map(|held| held.values), copy);
     Ok(())
@@ -322,6 +326,12 @@ async fn the_overlaid_form_names_what_has_gone_since(app: Application) -> larave
     assert_eq!(overlay.values["title"], "Winter list");
     assert_eq!(overlay.values["related_article_id"], Value::Null);
     assert_eq!(overlay.values["tags"], json!(["quince"]));
+    app.get(format!("/admin/articles/{}/edit", article.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("leftOut", json!(["related article", "tag “orchard”"]))
+        .equals("entry.values.tags", json!(["quince"]));
     Ok(())
 }
 
@@ -399,5 +409,91 @@ async fn only_live_entries_hold_edits_and_only_for_editors(app: Application) -> 
     }
 
     app.assert_database_count("held_edits", 0).await;
+    Ok(())
+}
+
+const HELD: &str = "Changes saved. Visitors see them once you press Publish changes.";
+
+fn winter() -> Value {
+    json!({ "title": "Winter list", "slug": "reading-list", "body": document(&[paragraph("Quinces.")]) })
+}
+
+#[laravel::test]
+async fn saving_a_live_article_holds_it_and_the_form_reopens_with_it(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let article = live_article().await?;
+    let path = format!("/admin/articles/{}", article.id);
+    let before = public_pages(&app).await;
+
+    app.put(&path)
+        .acting_as(&user)
+        .json(opened(&article, winter()).await?)
+        .await
+        .assert_redirect_to(format!("{path}/edit"))
+        .assert_session_has("status", HELD);
+
+    let after = public_pages(&app).await;
+    assert_eq!(after, before);
+    assert!(after.iter().all(|page| !page.contains("Winter list")));
+    let stored = Article::find_or_fail(article.id).await?;
+    assert_eq!(
+        (stored.title.as_str(), stored.updated_at),
+        ("Autumn list", article.updated_at)
+    );
+    app.get(format!("{path}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("entry.values.title", "Winter list")
+        .equals("held", true)
+        .equals("leftOut", json!([]))
+        .equals("entry.updatedAt", serde_json::to_value(version(&stored).await?)?);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_save_after_a_scheduled_article_went_live_is_held(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let article = create!(Article::factory() { title: "Autumn list", slug: "reading-list" }).await?;
+    let path = format!("/admin/articles/{}", article.id);
+    app.post(format!("{path}/publication"))
+        .acting_as(&user)
+        .json(json!({ "publish_at": laravel::now().timestamp() + 24.hours() }))
+        .await
+        .assert_redirect();
+    let form = opened(&article, winter()).await?;
+
+    app.travel(25.hours());
+    app.put(&path)
+        .acting_as(&user)
+        .json(form)
+        .await
+        .assert_redirect()
+        .assert_session_has("status", HELD);
+
+    assert_eq!(Article::find_or_fail(article.id).await?.title, "Autumn list");
+    let held = held_copy(&article)
+        .await?
+        .ok_or_else(|| laravel::Error::msg("nothing held"))?;
+    assert_eq!(held.values["title"], "Winter list");
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_never_receive_a_held_value(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let article = live_article().await?;
+    app.put(held_path(&article))
+        .acting_as(&user)
+        .json(opened(&article, winter()).await?)
+        .await
+        .assert_redirect();
+
+    app.get(format!("/admin/articles/{}/edit", article.id))
+        .await
+        .assert_redirect_to("/login");
+    for page in public_pages(&app).await {
+        assert!(!page.contains("Winter list") && !page.contains("Quinces."), "{page}");
+    }
     Ok(())
 }

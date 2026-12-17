@@ -40,11 +40,30 @@ interface Props {
         latest: string;
         onSeen: (seen: Seen) => void;
     };
+    /** A live entry: Save holds the edit, and the form offers Publish changes and Discard edits. */
+    live?: boolean;
 }
 
-export default function EntryForm({ form, schemaVersion, fields, action, submitLabel, stored }: Props) {
+/** The buttons that write a stored entry. Each names what it does when it fails or is refused. */
+type Button = 'save' | 'publish' | 'discard';
+
+const DISCARD_QUESTION = 'Discard the edits that are not live yet, and show the live text again?';
+
+const button =
+    'rounded-md px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60';
+
+export default function EntryForm({ form, schemaVersion, fields, action, submitLabel, stored, live = false }: Props) {
     const errors: Record<string, string | undefined> = form.errors;
     const outdated = schemaVersion !== FIELD_SCHEMA_VERSION;
+    const labels = {
+        save: { failed: 'Not saved', retry: submitLabel, anyway: 'Save mine anyway' },
+        publish: { failed: 'Not published', retry: 'Publish changes', anyway: 'Publish mine anyway' },
+        discard: { failed: 'Not discarded', retry: 'Discard edits', anyway: 'Discard anyway' },
+    } satisfies Record<Button, unknown>;
+    // A refusal's "anyway" repeats the button that was refused.
+    const [pressed, setPressed] = useState<Button>('save');
+    // Discarding loads the live values, which widgets read only as they mount.
+    const [loads, setLoads] = useState(0);
 
     const { failure, visitOptions } = useSaveFailure();
     const editor = usePage().props.auth.user?.id ?? 0;
@@ -123,14 +142,26 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         return Object.fromEntries(Object.entries(errors).filter(([key]) => key === name || key.startsWith(`${name}.`)));
     }
 
-    function save(version: string | undefined) {
+    // On a live entry the server holds a plain save, so Save needs no route of its own.
+    function save(version: string | undefined, button: Button = 'save') {
         if (outdated) return;
+        setPressed(button);
         const sent = form.data;
+        const held = `${action.url}/held-edit`;
+        const [method, url]: ['post' | 'put' | 'delete', string] =
+            button === 'publish'
+                ? ['post', held]
+                : button === 'discard'
+                  ? ['delete', held]
+                  : [action.method, action.url];
 
-        form.transform((data) => (version ? { ...data, updated_at: version } : data));
-        form.submit(action.method, action.url, {
+        form.transform((data) => {
+            const body = button === 'discard' ? {} : data;
+            return version ? { ...body, updated_at: version } : body;
+        });
+        form.submit(method, url, {
             ...keepsForm,
-            ...visitOptions('Not saved', submitLabel),
+            ...visitOptions(labels[button].failed, labels[button].retry),
             preserveScroll: true,
             // The server cleans values, such as trimming a title or lowercasing a slug, so its copy
             // is the new baseline. Anything typed while the save was in flight stays unsaved...
@@ -140,6 +171,14 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                 if (action.method === 'post') draft.saved();
                 if (action.method !== 'put' || !entry) return;
                 stored?.onSeen(seenIn(entry));
+
+                if (button === 'discard') {
+                    const live = startingValues(fields, entry);
+                    form.setData(live);
+                    form.setDefaults(live);
+                    setLoads(loads + 1);
+                    return;
+                }
 
                 const saved = startingValues(fields, { ...entry, values: { ...sent, ...entry.values } });
                 form.setData((current) => {
@@ -187,7 +226,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
 
                 return (
                     <FieldWidget
-                        key={`${schema.name}:${restores}`}
+                        key={`${schema.name}:${restores}:${loads}`}
                         schema={schema}
                         value={form.data[schema.name] ?? null}
                         onChange={(value) => form.setData(schema.name, value)}
@@ -208,7 +247,9 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     message={errors['updated_at']}
                     currentUrl={`${action.url}/edit`}
                     saving={form.processing || outdated}
-                    onSaveAnyway={() => save(refusal.version)}
+                    onSaveAnyway={() => save(refusal.version, pressed)}
+                    label={labels[pressed].failed}
+                    anywayLabel={labels[pressed].anyway}
                 />
             )}
             <div
@@ -222,10 +263,32 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     title="Save (Ctrl+S)"
                     aria-keyshortcuts="Control+S Meta+S"
                     disabled={form.processing || outdated}
-                    className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
+                    className={`${button} bg-zinc-900 text-white hover:bg-zinc-700`}
                 >
-                    {form.processing ? 'Saving…' : submitLabel}
+                    {form.processing && pressed === 'save' ? 'Saving…' : submitLabel}
                 </button>
+                {live && (
+                    <>
+                        <button
+                            type="button"
+                            disabled={form.processing || outdated}
+                            onClick={() => save(stored?.seen.version, 'publish')}
+                            className={`${button} bg-green-700 text-white hover:bg-green-800`}
+                        >
+                            {form.processing && pressed === 'publish' ? 'Publishing…' : 'Publish changes'}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={form.processing || outdated}
+                            onClick={() => {
+                                if (window.confirm(DISCARD_QUESTION)) save(stored?.seen.version, 'discard');
+                            }}
+                            className={`${button} border border-zinc-300 bg-white hover:bg-zinc-100`}
+                        >
+                            {form.processing && pressed === 'discard' ? 'Discarding…' : 'Discard edits'}
+                        </button>
+                    </>
+                )}
                 {form.isDirty && <span className="text-sm text-zinc-500">Unsaved changes</span>}
                 <SaveFailure failure={failure} />
                 {/* The field that was refused can be far above this bar. A stale copy has its own notice. */}

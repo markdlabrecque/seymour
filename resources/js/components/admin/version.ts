@@ -20,3 +20,17 @@ export function seenIn(entry: Entry): Seen {
 export function seenAfterPublication(seen: Seen, entry: Entry): Seen {
     return sameValues(seen.values, entry.values) ? seenIn(entry) : seen;
 }
+
+/** What the edit page says about held edits. */
+export interface HeldNotice {
+    held: boolean;
+    leftOut: string[];
+}
+
+/**
+ * The notice for what this window's form holds. A refused write brings newer props without loading
+ * them into the form, so they say nothing about it.
+ */
+export function heldNotice(shown: HeldNotice, seen: Seen, latest: string, now: HeldNotice): HeldNotice {
+    return latest === seen.version ? now : shown;
+}

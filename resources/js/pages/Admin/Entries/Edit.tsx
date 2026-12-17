@@ -1,7 +1,7 @@
 import EntryForm, { useEntryForm } from '@/components/admin/EntryForm';
 import PublicationControls from '@/components/admin/PublicationControls';
 import StatusBadge from '@/components/admin/StatusBadge';
-import { seenAfterPublication, seenIn } from '@/components/admin/version';
+import { heldNotice, seenAfterPublication, seenIn } from '@/components/admin/version';
 import type { ContentType, Entry, FieldSchema } from '@/components/fields/schema';
 import AdminLayout from '@/layouts/AdminLayout';
 import { useState } from 'react';
@@ -11,14 +11,22 @@ interface Props {
     schemaVersion: number;
     fields: FieldSchema[];
     entry: Entry;
+    /** Whether the form holds edits to a live entry that visitors don't see yet. */
+    held: boolean;
+    /** What the held edits named that has been deleted since. */
+    leftOut: string[];
 }
 
-export default function Edit({ contentType, schemaVersion, fields, entry }: Props) {
+export default function Edit({ contentType, schemaVersion, fields, entry, held, leftOut }: Props) {
     const form = useEntryForm(fields, entry);
     const url = `${contentType.adminPath}/${entry.id}`;
     // Not read from the props at each save: a refused save brings newer props with it, and those
     // must not quietly pass the next one.
     const [seen, setSeen] = useState(() => seenIn(entry));
+    const [shown, setShown] = useState({ held, leftOut });
+    const notice = heldNotice(shown, seen, entry.updatedAt, { held, leftOut });
+    // The props are new objects at each visit, so compare what they say, or this never settles.
+    if (notice.held !== shown.held || notice.leftOut.join() !== shown.leftOut.join()) setShown(notice);
 
     return (
         <AdminLayout>
@@ -39,6 +47,13 @@ export default function Edit({ contentType, schemaVersion, fields, entry }: Prop
                     />
                 )}
             </div>
+            {notice.held && entry.publication?.status === 'published' && (
+                <p className="mt-4 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                    This form shows edits that are not live yet. Visitors see the published version until you press
+                    Publish changes.
+                    {notice.leftOut.length > 0 && ` Left out, as it was deleted: ${notice.leftOut.join(', ')}.`}
+                </p>
+            )}
             <div className="mt-6">
                 <EntryForm
                     form={form}
@@ -47,6 +62,7 @@ export default function Edit({ contentType, schemaVersion, fields, entry }: Prop
                     action={{ method: 'put', url }}
                     submitLabel="Save changes"
                     stored={{ seen, latest: entry.updatedAt, onSeen: setSeen }}
+                    live={entry.publication?.status === 'published'}
                 />
             </div>
         </AdminLayout>

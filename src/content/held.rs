@@ -115,12 +115,19 @@ impl<M: ContentType> Fields<M> {
     ///
     /// Fails when a query fails or a value can't be serialized.
     pub async fn with_held(entry: &M) -> laravel::Result<Overlay> {
-        let fields = M::fields();
-        let mut values = fields.entry(entry).await?.values;
+        Self::overlay(entry, M::fields().entry(entry).await?.values).await
+    }
+
+    /// Lays `entry`'s held copy, if it has one, over `values`, the form's values for the entry.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a query fails or a value can't be serialized.
+    pub async fn overlay(entry: &M, mut values: Map<String, Value>) -> laravel::Result<Overlay> {
         let mut gone = Vec::new();
         let held = HeldEdit::of::<M>(*M::META.key.get(entry)).first().await?;
         if let Some(held) = &held {
-            for field in fields.iter() {
+            for field in M::fields().iter() {
                 let Some(mut value) = held.values.get(field.name()).cloned() else {
                     continue;
                 };

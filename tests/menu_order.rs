@@ -120,10 +120,10 @@ async fn a_page_shown_again_goes_last(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let pages = menu_pages(&["Alpha", "Bravo"]).await?;
     let form = |show_in_nav: bool| json!({ "title": "Alpha", "slug": "alpha", "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Words." }] }] }, "show_in_nav": show_in_nav });
-    let edit = format!("/admin/pages/{}", pages[0].id);
+    let edit = format!("/admin/pages/{}/held-edit", pages[0].id);
 
     for (save, show_in_nav) in [true, false, true].into_iter().enumerate() {
-        app.put(&edit)
+        app.post(&edit)
             .acting_as(&user)
             .json(opened_now::<Page>(pages[0].id, form(show_in_nav)).await?)
             .await
@@ -152,7 +152,7 @@ async fn a_page_that_stops_being_the_front_page_goes_last(app: Application) -> l
         "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Words." }] }] },
     });
 
-    app.put(format!("/admin/pages/{}", home.id))
+    app.post(format!("/admin/pages/{}/held-edit", home.id))
         .acting_as(&user)
         .json(opened_now::<Page>(home.id, form).await?)
         .await
