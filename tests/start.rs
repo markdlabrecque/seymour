@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use support::{CHECKOUT, database_container, database_name, database_url, psql};
 
 const NODE: &str = "26.14.0";
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_hours(24);
 
 /// A checkout and database of one test's own, removed when it ends.
 struct Site {
