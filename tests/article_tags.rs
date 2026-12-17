@@ -42,7 +42,7 @@ async fn held(names: &[&str]) -> laravel::Result<Value> {
 
 async fn rename(app: &Application, user: &User, from: &str, to: &str) -> laravel::Result<()> {
     let tag = Tag::query().filter(Tag::name.eq(from)).first_or_fail().await?;
-    app.put(format!("/admin/tags/{}", tag.id))
+    app.post(format!("/admin/tags/{}/held-edit", tag.id))
         .acting_as(user)
         .json(opened_now::<Tag>(tag.id, json!({ "name": to })).await?)
         .await
@@ -508,12 +508,12 @@ async fn tags_are_managed_on_the_tags_screen(app: Application) -> laravel::Resul
             .await
             .assert_invalid(&["name"]);
     }
-    app.put(format!("/admin/tags/{}", garden.id))
+    app.post(format!("/admin/tags/{}/held-edit", garden.id))
         .acting_as(&user)
         .json(opened_now::<Tag>(garden.id, json!({ "name": "frost" })).await?)
         .await
         .assert_invalid(&["name"]);
-    app.put(format!("/admin/tags/{}", garden.id))
+    app.post(format!("/admin/tags/{}/held-edit", garden.id))
         .acting_as(&user)
         .json(opened_now::<Tag>(garden.id, json!({ "name": "garden" })).await?)
         .await

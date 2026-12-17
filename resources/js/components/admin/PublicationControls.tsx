@@ -44,6 +44,7 @@ export default function PublicationControls({
     const reasonId = useId();
     const panelId = useId();
     const [scheduling, setScheduling] = useState(false);
+    const [refused, setRefused] = useState('');
     const timeZone = useTimeZone();
     const { failure, visitOptions } = useSaveFailure();
 
@@ -60,6 +61,19 @@ export default function PublicationControls({
     );
 
     if (status === 'published') {
+        const failed = visitOptions('Not unpublished', 'Unpublish');
+        // Unpublishing saves held edits into the draft, so a field rule can refuse it. The form
+        // hears nothing of a plain visit's errors, so they are shown here.
+        const unpublish = {
+            ...visit,
+            ...failed,
+            onStart: () => {
+                setRefused('');
+                failed.onStart();
+            },
+            onError: (errors: Record<string, string>) => setRefused(Object.values(errors)[0] ?? ''),
+        };
+
         return (
             <div className="flex flex-wrap items-center gap-3">
                 {publicUrl && (
@@ -70,12 +84,21 @@ export default function PublicationControls({
                 <button
                     type="button"
                     disabled={saving}
-                    onClick={() => router.delete(url, { ...visit, ...visitOptions('Not unpublished', 'Unpublish') })}
+                    onClick={() => router.delete(url, unpublish)}
                     className={secondary}
                 >
                     Unpublish
                 </button>
                 <SaveFailure failure={failure} />
+                <output role="alert" className="text-sm text-red-700">
+                    {refused && (
+                        <>
+                            <strong className="font-semibold">Not unpublished.</strong> Your held edits no longer pass a
+                            check: {refused} Fix them and press Publish changes or Save, or discard them, then try
+                            again.
+                        </>
+                    )}
+                </output>
             </div>
         );
     }

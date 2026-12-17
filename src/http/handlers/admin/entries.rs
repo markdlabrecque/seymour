@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::head::Head;
 use laravel::inertia::{self, Page, props};
@@ -11,8 +12,10 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::entry_held_edit;
 use crate::content::search::{self, Segment};
-use crate::content::{ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
+use crate::content::{self, ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
+use crate::models::User;
 use crate::support::page_links;
 
 const PER_PAGE: u64 = 50;
@@ -152,7 +155,10 @@ pub async fn store<M: ContentType>(request: Request) -> laravel::Result<Redirect
 pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Page> {
     let fields = M::fields();
     let schema = fields.schema(Some(&entry))?;
-    let entry = fields.entry(&entry).await?;
+    let mut entry_props = fields.entry(&entry).await?;
+    let overlay = Fields::<M>::overlay(&entry, entry_props.values).await?;
+    entry_props.values = overlay.values;
+    entry_props.updated_at = content::version(&entry).await?;
 
     Ok(inertia::render(
         "Admin/Entries/Edit",
@@ -160,14 +166,29 @@ pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Pag
             contentType => ContentTypeProps::of::<M>(),
             schemaVersion => SCHEMA_VERSION,
             fields => schema,
-            entry,
+            entry => entry_props,
+            held => overlay.held.is_some(),
+            leftOut => overlay.gone,
         },
     ))
 }
 
-pub async fn update<M: ContentType>(Bound(mut entry): Bound<M>, request: Request) -> laravel::Result<Redirect> {
+pub async fn update<M: ContentType>(
+    Bound(mut entry): Bound<M>,
+    Authenticated(user): Authenticated<User>,
+    request: Request,
+) -> laravel::Result<Redirect> {
     let (input, seen) = form(&request)?;
 
+    // The entry's state when the save arrives decides, not the button pressed: a save from a form
+    // opened before a scheduled entry went live is held too.
+    if entry
+        .publication()
+        .is_some_and(|publication| publication.status == State::Published)
+    {
+        Fields::<M>::keep(input, &mut entry, seen, user.id).await?;
+        return Ok(redirect!(edit::<M>, &entry).with("status", entry_held_edit::HELD_MESSAGE));
+    }
     Fields::<M>::save(input, &mut entry, seen).await?;
 
     Ok(redirect!(edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))

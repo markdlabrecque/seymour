@@ -11,9 +11,13 @@ interface Props {
     schemaVersion: number;
     fields: FieldSchema[];
     entry: Entry;
+    /** Whether the form holds edits to a live entry that visitors don't see yet. */
+    held: boolean;
+    /** What the held edits named that has been deleted since. */
+    leftOut: string[];
 }
 
-export default function Edit({ contentType, schemaVersion, fields, entry }: Props) {
+export default function Edit({ contentType, schemaVersion, fields, entry, held, leftOut }: Props) {
     const form = useEntryForm(fields, entry);
     const url = `${contentType.adminPath}/${entry.id}`;
     // Not read from the props at each save: a refused save brings newer props with it, and those
@@ -39,6 +43,13 @@ export default function Edit({ contentType, schemaVersion, fields, entry }: Prop
                     />
                 )}
             </div>
+            {held && (
+                <p className="mt-4 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                    This form shows edits that are not live yet. Visitors see the published version until you press
+                    Publish changes.
+                    {leftOut.length > 0 && ` Left out, as it was deleted: ${leftOut.join(', ')}.`}
+                </p>
+            )}
             <div className="mt-6">
                 <EntryForm
                     form={form}
@@ -47,6 +58,7 @@ export default function Edit({ contentType, schemaVersion, fields, entry }: Prop
                     action={{ method: 'put', url }}
                     submitLabel="Save changes"
                     stored={{ seen, latest: entry.updatedAt, onSeen: setSeen }}
+                    live={entry.publication?.status === 'published'}
                 />
             </div>
         </AdminLayout>

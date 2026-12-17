@@ -5,7 +5,7 @@
 use app::testing::opened_now;
 use std::sync::{Arc, Mutex};
 
-use app::content::Fields;
+use app::content::{Fields, Publishable};
 use app::models::{Article, ArticleImageText, Media, User};
 use laravel::db;
 use laravel::model::create;
@@ -22,7 +22,14 @@ fn input(article: &Article, rows: &Value) -> Value {
 }
 
 async fn save(app: &Application, user: &User, article: &Article, rows: Value) -> laravel::Result<()> {
-    app.put(format!("/admin/articles/{}", article.id))
+    let path = format!("/admin/articles/{}", article.id);
+    // Only Publish changes puts a live entry's edit on the site.
+    let request = if article.is_published() {
+        app.post(format!("{path}/held-edit"))
+    } else {
+        app.put(path)
+    };
+    request
         .acting_as(user)
         .json(opened_now::<Article>(article.id, input(article, &rows)).await?)
         .await

@@ -278,7 +278,7 @@ async fn editors_can_set_change_and_clear_the_updated_date(app: Application) -> 
         (json!("2026-12-21"), json!("2026-12-21")),
         (json!(""), Value::Null),
     ] {
-        app.put(format!("/admin/articles/{}", article.id))
+        app.post(format!("/admin/articles/{}/held-edit", article.id))
             .acting_as(&user)
             .json(
                 opened_now::<Article>(
