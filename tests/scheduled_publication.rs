@@ -1,6 +1,7 @@
 //! Issue #61: editors schedule an article or page to go live at a future time.
 
 use app::models::{Article, Page, Status, Tag, User};
+use app::testing::opened_now;
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -150,7 +151,13 @@ async fn the_slug_stays_open_until_the_entry_is_live(app: Application) -> larave
 
     app.put(&member)
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "while-scheduled", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                json!({ "title": "Title", "slug": "while-scheduled", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
     assert_eq!(Article::find_or_fail(article.id).await?.slug, "while-scheduled");
@@ -159,7 +166,13 @@ async fn the_slug_stays_open_until_the_entry_is_live(app: Application) -> larave
 
     app.put(&member)
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_invalid_messages(&[("slug", "can't change")]);
     Ok(())
@@ -186,7 +199,13 @@ async fn cancelling_returns_a_draft_whose_slug_can_change(app: Application) -> l
 
     app.put(&member)
         .acting_as(&user)
-        .json(json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                json!({ "title": "Title", "slug": "after", "body": paragraph("Body") }),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
     assert_eq!(Article::find_or_fail(article.id).await?.slug, "after");

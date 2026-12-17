@@ -3,9 +3,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import DraftOffer from '@/components/admin/DraftOffer';
 import { draftScope, schemaFingerprint, useDraft } from '@/components/admin/drafts';
+import SaveConflict from '@/components/admin/SaveConflict';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
+import { seenIn, type Seen } from '@/components/admin/version';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
 import type { FieldValue, FieldValues } from '@/components/fields/types';
@@ -30,9 +32,16 @@ interface Props {
     fields: FieldSchema[];
     action: { method: 'post' | 'put'; url: string };
     submitLabel: string;
+    /** What a stored entry's save is checked against. A new entry has no version yet. */
+    stored?: {
+        seen: Seen;
+        /** The version the server holds, as far as this page has heard. */
+        latest: string;
+        onSeen: (seen: Seen) => void;
+    };
 }
 
-export default function EntryForm({ form, schemaVersion, fields, action, submitLabel }: Props) {
+export default function EntryForm({ form, schemaVersion, fields, action, submitLabel, stored }: Props) {
     const errors: Record<string, string | undefined> = form.errors;
     const outdated = schemaVersion !== FIELD_SCHEMA_VERSION;
 
@@ -43,7 +52,11 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         schema: schemaFingerprint(schemaVersion, fields),
         values: form.data,
         dirty: form.isDirty,
+        version: stored?.seen.version,
     });
+    // "Save mine anyway" writes over the copy the refusal was about, not one that arrived later.
+    const [refusal, setRefusal] = useState({ errors: form.errors, version: stored?.latest });
+    if (refusal.errors !== form.errors) setRefusal({ errors: form.errors, version: stored?.latest });
     // Widgets read some things only as they mount, so a restored copy mounts them afresh.
     const [restores, setRestores] = useState(0);
     const [notice, setNotice] = useState('');
@@ -61,7 +74,9 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         const question = 'Replace what you have typed here with the unsaved writing?';
         if (form.isDirty && !window.confirm(question)) return;
 
-        const { values } = draft.offer.draft;
+        const { values, version } = draft.offer.draft;
+        // Writing from before someone else's save must not replace that save unasked.
+        if (stored && version && version !== stored.seen.version) stored.onSeen({ version, values: null });
         form.setData((current) => ({ ...current, ...values }));
         draft.restored();
         setRestores(restores + 1);
@@ -78,11 +93,11 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
         return Object.fromEntries(Object.entries(errors).filter(([key]) => key === name || key.startsWith(`${name}.`)));
     }
 
-    function submit(event: FormEvent) {
-        event.preventDefault();
+    function save(version: string | undefined) {
         if (outdated) return;
         const sent = form.data;
 
+        form.transform((data) => (version ? { ...data, updated_at: version } : data));
         form.submit(action.method, action.url, {
             ...keepsForm,
             ...visitOptions('Not saved', submitLabel),
@@ -90,12 +105,13 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             // The server cleans values, such as trimming a title or lowercasing a slug, so its copy
             // is the new baseline. Anything typed while the save was in flight stays unsaved...
             onSuccess: (page) => {
-                const stored = page.props['entry'] as Entry | undefined;
+                const entry = page.props['entry'] as Entry | undefined;
                 // A new entry's form has gone by now. A stored one's copy goes once it is clean.
                 if (action.method === 'post') draft.saved();
-                if (action.method !== 'put' || !stored) return;
+                if (action.method !== 'put' || !entry) return;
+                stored?.onSeen(seenIn(entry));
 
-                const saved = startingValues(fields, { ...stored, values: { ...sent, ...stored.values } });
+                const saved = startingValues(fields, { ...entry, values: { ...sent, ...entry.values } });
                 form.setData((current) => {
                     const next = { ...current };
                     for (const [name, value] of Object.entries(saved)) {
@@ -106,6 +122,11 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                 form.setDefaults(saved);
             },
         });
+    }
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        save(stored?.seen.version);
     }
 
     return (
@@ -152,6 +173,14 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     />
                 );
             })}
+            {errors['updated_at'] && (
+                <SaveConflict
+                    message={errors['updated_at']}
+                    currentUrl={`${action.url}/edit`}
+                    saving={form.processing || outdated}
+                    onSaveAnyway={() => save(refusal.version)}
+                />
+            )}
             <div className="flex flex-wrap items-center gap-3">
                 <button
                     type="submit"

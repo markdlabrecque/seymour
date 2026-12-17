@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm } from '@/components/admin/useUnsavedWarning';
-import type { Publication } from '@/components/fields/schema';
+import type { Entry, Publication } from '@/components/fields/schema';
 import { formatLocalTime, useTimeZone } from '@/lib/date';
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
     publication: Publication;
     unsaved: boolean;
     saving: boolean;
+    /** Hears of the entry as it is stored after publishing or unpublishing it. */
+    onDone: (entry: Entry) => void;
 }
 
 const button =
@@ -23,9 +25,21 @@ const button =
 const secondary = `${button} border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-60`;
 
 // preserveState keeps the form mounted, so unsaved edits survive the visit...
-const visit = { ...keepsForm, preserveScroll: true, preserveState: true };
+const kept = { ...keepsForm, preserveScroll: true, preserveState: true };
 
-export default function PublicationControls({ url, publicUrl, previewUrl, publication, unsaved, saving }: Props) {
+export default function PublicationControls({
+    url,
+    publicUrl,
+    previewUrl,
+    publication,
+    unsaved,
+    saving,
+    onDone,
+}: Props) {
+    const visit = {
+        ...kept,
+        onSuccess: (page: { props: Record<string, unknown> }) => onDone(page.props['entry'] as Entry),
+    };
     const { status, publishedAt, canSchedule } = publication;
     const reasonId = useId();
     const panelId = useId();
@@ -152,7 +166,9 @@ interface ScheduleProps {
     timeZone: string | null;
     blocked: boolean;
     reasonId: string;
-    options: typeof visit & ReturnType<ReturnType<typeof useSaveFailure>['visitOptions']>;
+    options: typeof kept & { onSuccess: (page: { props: Record<string, unknown> }) => void } & ReturnType<
+            ReturnType<typeof useSaveFailure>['visitOptions']
+        >;
 }
 
 function ScheduleForm({ id, url, timeZone, blocked, reasonId, options }: ScheduleProps) {

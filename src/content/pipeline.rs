@@ -1,5 +1,6 @@
 use laravel::db;
-use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
+use laravel::time::Timestamp;
+use laravel::validation::{InvalidInput, Rule, Rules, ValidationError, invalid};
 use serde_json::{Map, Value};
 
 use super::ContentType;
@@ -7,6 +8,48 @@ use super::field::{Assignment, Decoding, LinkedWrite};
 use super::fields_list::Fields;
 
 impl<M: ContentType> Fields<M> {
+    /// Validates `input` and inserts it as a new entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field errors as a validation failure, also when another save takes a unique
+    /// value first, or the error of a failed write.
+    pub async fn store(input: Map<String, Value>) -> laravel::Result<M> {
+        let written = Self::validate(input.clone(), None).await?.create().await;
+        match written {
+            Err(error) if db::is_unique_violation(&error) => Err(Self::lost_race(input, None, error).await),
+            written => written,
+        }
+    }
+
+    /// Validates `input` and writes it over `entry`, which the editor's form loaded when it was
+    /// last changed at `seen`.
+    ///
+    /// # Errors
+    ///
+    /// As [`store`](Self::store), and a validation failure on `updated_at` when the entry has
+    /// changed since `seen`.
+    pub async fn save(input: Map<String, Value>, entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
+        let decoded = Self::validate(input.clone(), Some(entry)).await?;
+        match decoded.update(entry, seen).await {
+            Err(error) if db::is_unique_violation(&error) => {
+                // `entry` may hold the refused values, which would pass as already its own.
+                let stored = M::query().find_or_fail(M::META.key.get(entry).clone()).await?;
+                Err(Self::lost_race(input, Some(&stored), error).await)
+            }
+            written => written,
+        }
+    }
+
+    /// The error for a write that a unique index refused: another save took the value between
+    /// the check and the write. That save has committed, so checking again names the field.
+    async fn lost_race(input: Map<String, Value>, entry: Option<&M>, error: laravel::Error) -> laravel::Error {
+        match Self::validate(input, entry).await {
+            Err(invalid) => invalid,
+            Ok(_) => error,
+        }
+    }
+
     /// Cleans, validates, decodes and checks a submitted entry against `M`'s fields.
     ///
     /// Only the keys that `M::fields()` names are read. `entry` is the stored entry on update.
@@ -129,39 +172,45 @@ impl<M: ContentType> Decoded<M> {
         .await
     }
 
-    /// Updates `entry`'s row, then saves the linked fields.
+    /// Updates `entry`'s row, then saves the linked fields, unless the row changed after `seen`.
     ///
-    /// `updated_at` moves when a column or a linked value changed, and stays when nothing did.
+    /// The row stays locked from that check until the write, so two saves from the same copy
+    /// can't both pass it. `updated_at` moves when a column or a linked value changed, and stays
+    /// when nothing did.
     ///
     /// # Errors
     ///
-    /// Fails when the update or a linked field's save fails. With linked fields, the row keeps its
-    /// old values, though `entry` may hold the new ones in memory.
-    pub async fn update(self, entry: &mut M) -> laravel::Result<()> {
+    /// Fails when the row changed after `seen`, or when the update or a linked field's save
+    /// fails. The row then keeps its old values, though `entry` may hold the new ones in memory.
+    pub async fn update(self, entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
         let Self { assignments, links } = self;
-        let write = async |entry: &mut M| {
+
+        db::transaction(async |_| {
+            let key = M::META.key.get(entry).clone();
+            *entry = <M as ContentType>::query().lock_for_update().find_or_fail(key).await?;
+            let edited_at = entry.updated_at();
+            if edited_at != seen {
+                invalid!(updated_at => "Someone saved this entry after you opened it.");
+            }
+
+            let fields = M::fields();
+            let linked = if links.is_empty() {
+                Vec::new()
+            } else {
+                fields.linked_values(&*entry).await?
+            };
+
             assignments
                 .into_iter()
                 .fold(
                     laravel::model::UpdateBuilder::new(&mut *entry),
                     |builder, assignment| assignment.update(builder),
                 )
-                .await
-        };
-        if links.is_empty() {
-            return write(entry).await;
-        }
-
-        db::transaction(async |_| {
-            let fields = M::fields();
-            let edited_at = entry.updated_at();
-            let linked = fields.linked_values(&*entry).await?;
-
-            write(&mut *entry).await?;
+                .await?;
             save_links(&links, &*entry).await?;
 
             // The framework moves `updated_at` only when a column of the row changed.
-            if entry.updated_at() == edited_at && fields.linked_values(&*entry).await? != linked {
+            if !links.is_empty() && entry.updated_at() == edited_at && fields.linked_values(&*entry).await? != linked {
                 laravel::model::UpdateBuilder::new(&mut *entry)
                     .set(M::updated_at_column(), laravel::now())
                     .await?;

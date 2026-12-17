@@ -3,6 +3,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use laravel::Application;
 use laravel::config::database::Source;
 use laravel::foundation::ApplicationBuilder;
+use laravel::model::Model;
+use serde_json::Value;
+
+use crate::content::ContentType;
 
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 #[must_use]
@@ -40,6 +44,17 @@ pub fn configure() -> ApplicationBuilder {
             }
         })
         .refresh_database()
+}
+
+/// `body` with the `updated_at` that an edit form opened on the entry just now would send.
+///
+/// # Errors
+///
+/// Fails when the entry can't be read or its time can't be serialized.
+pub async fn opened_now<M: ContentType>(key: <M as Model>::Key, mut body: Value) -> laravel::Result<Value> {
+    let entry = <M as ContentType>::query().find_or_fail(key).await?;
+    body["updated_at"] = serde_json::to_value(entry.updated_at())?;
+    Ok(body)
 }
 
 /// Adds the checkout to the name of the database that `refresh_database` makes numbered copies of.

@@ -1,6 +1,7 @@
 //! Field adapter phase 10: articles carry tags from a shared list. Editors submit names, saving
 //! links them to the tags of those names, and renaming a tag renames it on every article.
 
+use app::testing::opened_now;
 use std::future::{Future, ready};
 use std::sync::{Arc, Mutex};
 
@@ -61,14 +62,20 @@ async fn tags_save_change_and_clear(app: Application) -> laravel::Result<()> {
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input("Tagged", "tagged", &json!(["winter", "frost", "garden"])))
+        .json(
+            opened_now::<Article>(
+                article.id,
+                input("Tagged", "tagged", &json!(["winter", "frost", "garden"])),
+            )
+            .await?,
+        )
         .await
         .assert_redirect();
     assert_eq!(tags_of(&article).await?, ["winter", "frost", "garden"]);
 
     app.put(format!("/admin/articles/{}", article.id))
         .acting_as(&user)
-        .json(input("Tagged", "tagged", &json!([])))
+        .json(opened_now::<Article>(article.id, input("Tagged", "tagged", &json!([]))).await?)
         .await
         .assert_redirect();
     assert_eq!(tags_of(&article).await?, Vec::<String>::new());
@@ -106,7 +113,7 @@ async fn a_save_that_changes_only_tags_brings_the_article_to_the_top_of_the_admi
 
     app.put(format!("/admin/articles/{}", older.id))
         .acting_as(&user)
-        .json(input("older", "older", &json!(["garden", "winter"])))
+        .json(opened_now::<Article>(older.id, input("older", "older", &json!(["garden", "winter"]))).await?)
         .await
         .assert_redirect();
     assert_eq!(
@@ -117,7 +124,7 @@ async fn a_save_that_changes_only_tags_brings_the_article_to_the_top_of_the_admi
 
     app.put(format!("/admin/articles/{}", older.id))
         .acting_as(&user)
-        .json(input("older", "older", &json!(["winter", "garden"])))
+        .json(opened_now::<Article>(older.id, input("older", "older", &json!(["winter", "garden"]))).await?)
         .await
         .assert_redirect();
     app.get("/admin/articles")
@@ -360,7 +367,7 @@ async fn renaming_a_tag_reaches_every_article_and_its_list(app: Application) -> 
 
     app.put(format!("/admin/tags/{}", tag.id))
         .acting_as(&user)
-        .json(json!({ "name": "gardening" }))
+        .json(opened_now::<Tag>(tag.id, json!({ "name": "gardening" })).await?)
         .await
         .assert_redirect_to(format!("/admin/tags/{}/edit", tag.id));
 
@@ -413,12 +420,12 @@ async fn tags_are_managed_on_the_tags_screen(app: Application) -> laravel::Resul
     }
     app.put(format!("/admin/tags/{}", garden.id))
         .acting_as(&user)
-        .json(json!({ "name": "frost" }))
+        .json(opened_now::<Tag>(garden.id, json!({ "name": "frost" })).await?)
         .await
         .assert_invalid(&["name"]);
     app.put(format!("/admin/tags/{}", garden.id))
         .acting_as(&user)
-        .json(json!({ "name": "garden" }))
+        .json(opened_now::<Tag>(garden.id, json!({ "name": "garden" })).await?)
         .await
         .assert_redirect();
     assert_eq!(
@@ -579,7 +586,8 @@ async fn a_failed_link_save_leaves_the_article_unchanged(_app: Application) -> l
     let submitted: Map<String, Value> = serde_json::from_value(json!({ "title": "After" }))?;
 
     let saved = Fields::<Failing>::validate(submitted.clone(), Some(&entry)).await?;
-    assert!(saved.update(&mut entry).await.is_err());
+    let opened = article.updated_at;
+    assert!(saved.update(&mut entry, opened).await.is_err());
     assert_eq!(Article::find_or_fail(article.id).await?.title, "Before");
 
     let created = Fields::<Failing>::validate(submitted, None).await?;
