@@ -7,6 +7,7 @@ import SaveConflict from '@/components/admin/SaveConflict';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm, useUnsavedWarning } from '@/components/admin/useUnsavedWarning';
+import { isSaveShortcut, scrollToClear, stickyInsets, useStickyInset } from '@/components/admin/stickyBars';
 import { seenIn, type Seen } from '@/components/admin/version';
 import FieldWidget from '@/components/fields/registry';
 import { FIELD_SCHEMA_VERSION, type Entry, type FieldSchema } from '@/components/fields/schema';
@@ -61,8 +62,37 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     const [restores, setRestores] = useState(0);
     const [notice, setNotice] = useState('');
     const formElement = useRef<HTMLFormElement>(null);
+    const submitButton = useRef<HTMLButtonElement>(null);
+    const saveBar = useRef<HTMLDivElement>(null);
 
     useUnsavedWarning(form.isDirty);
+    useStickyInset(saveBar, 'bottom');
+
+    // Capture phase, so the shortcut works from any field, whatever the field does with keys itself.
+    // It goes through the Save button's own path, so it never publishes.
+    useEffect(() => {
+        function onKeyDown(event: KeyboardEvent) {
+            if (!isSaveShortcut(event)) return;
+            event.preventDefault();
+            if (event.repeat || form.processing || outdated) return;
+            formElement.current?.requestSubmit(submitButton.current);
+        }
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [form.processing, outdated]);
+
+    // The browser leaves a field the Save bar only partly covers where it is. The editor's caret and the
+    // bars' own controls look after themselves.
+    useEffect(() => {
+        function onKeyUp({ key, target }: KeyboardEvent) {
+            if (key !== 'Tab' || !(target instanceof HTMLElement) || !formElement.current?.contains(target)) return;
+            if (target.isContentEditable || target.closest('[data-sticky-bar]')) return;
+            const delta = scrollToClear(target.getBoundingClientRect(), window.innerHeight, stickyInsets());
+            if (delta !== 0) window.scrollBy(0, delta);
+        }
+        window.addEventListener('keyup', onKeyUp);
+        return () => window.removeEventListener('keyup', onKeyUp);
+    }, []);
 
     // The button that was pressed has gone, so the focus moves to the first field.
     useEffect(() => {
@@ -181,9 +211,16 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                     onSaveAnyway={() => save(refusal.version)}
                 />
             )}
-            <div className="flex flex-wrap items-center gap-3">
+            <div
+                ref={saveBar}
+                data-sticky-bar
+                className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white p-3"
+            >
                 <button
+                    ref={submitButton}
                     type="submit"
+                    title="Save (Ctrl+S)"
+                    aria-keyshortcuts="Control+S Meta+S"
                     disabled={form.processing || outdated}
                     className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
                 >
@@ -191,6 +228,14 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
                 </button>
                 {form.isDirty && <span className="text-sm text-zinc-500">Unsaved changes</span>}
                 <SaveFailure failure={failure} />
+                {/* The field that was refused can be far above this bar. A stale copy has its own notice. */}
+                <output className="text-sm text-red-700">
+                    {Object.keys(errors).some((key) => key !== 'updated_at') && (
+                        <>
+                            <strong className="font-semibold">Not saved.</strong> Check the message by the field.
+                        </>
+                    )}
+                </output>
             </div>
         </form>
     );

@@ -13,6 +13,12 @@
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 }
 
+/* The editor's sticky toolbar and Save bar set these, so focus never lands behind them. */
+html {
+    scroll-padding-top: var(--sticky-top, 0px);
+    scroll-padding-bottom: var(--sticky-bottom, 0px);
+}
+
 /* Article bodies are HTML rendered by RichText::to_html; style its fixed set of tags. */
 @layer components {
     .prose-body {
