@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use laravel::db::{self, AssertSqlSafe, Condition, IntoExpr, col};
 use laravel::model::{Column, Model};
-use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
+use laravel::validation::{self, InputNumber, InputValue, Rule, RuleError, ValidationRule};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -183,8 +183,11 @@ impl ValidationRule for KnownMedia {
 
 fn collect_media_ids(node: &InputValue, ids: &mut Vec<u64>) {
     if node.get("type").and_then(InputValue::as_str) == Some("image")
-        && let Some(InputValue::Number(id)) = node.get("attrs").and_then(|attrs| attrs.get("mediaId"))
-        && let Some(id) = id.as_u64()
+        && let Some(id) = node
+            .get("attrs")
+            .and_then(|attrs| attrs.get("mediaId"))
+            .and_then(InputValue::as_number)
+            .and_then(InputNumber::as_u64)
     {
         ids.push(id);
     }
