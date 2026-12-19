@@ -189,9 +189,9 @@ impl ValidationRule for TagList {
 
 /// The name in a typed or a stored tag. Decoding refuses a stored one whose id doesn't fit.
 fn submitted_name(tag: &InputValue) -> Option<&str> {
-    match tag {
-        InputValue::Object(stored) => stored.get("name")?.as_str(),
-        typed => typed.as_str(),
+    match tag.as_object() {
+        Some(stored) => stored.get("name")?.as_str(),
+        None => tag.as_str(),
     }
 }
 
