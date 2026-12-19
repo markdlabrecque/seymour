@@ -64,13 +64,13 @@ export default function Index({ media, links, q, filter }: Props) {
                 offersClear={filtered && (media.length > 0 || links.length > 0)}
             />
             {media.length === 0 ? (
-                <p className="mt-6 text-zinc-600">
+                <p className="mt-6 text-muted">
                     {links.length > 0 ? (
                         'There is nothing on this page.'
                     ) : filtered ? (
                         <>
                             {noMatch(q, filter)}{' '}
-                            <Link href="/admin/media" className="text-zinc-900 underline underline-offset-4">
+                            <Link href="/admin/media" className="text-ink underline underline-offset-4">
                                 Clear {q === null ? 'filter' : filter === null ? 'search' : 'search and filter'}
                             </Link>
                         </>
@@ -97,7 +97,7 @@ function noMatch(q: string | null, filter: MediaFilter | null) {
 }
 
 const control =
-    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900';
+    'rounded-full border border-line bg-surface px-3 py-2 text-sm transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
 interface SearchProps {
     q: string | null;
@@ -143,11 +143,11 @@ function Search({ q, filter, offersClear }: SearchProps) {
                         type="checkbox"
                         checked={needsAlt}
                         onChange={(event) => setNeedsAlt(event.target.checked)}
-                        className="size-4 accent-zinc-900"
+                        className="size-4 accent-accent"
                     />
                     Needs alt text
                 </label>
-                <button type="submit" className={`${control} font-medium hover:bg-zinc-100`}>
+                <button type="submit" className={`${control} font-medium hover:bg-sunk`}>
                     Search
                 </button>
                 {offersClear && (
@@ -171,7 +171,7 @@ function UploadForm() {
             }}
             noValidate
             aria-label="Upload an image"
-            className="mt-6 space-y-4 rounded-lg border border-zinc-200 bg-white p-4"
+            className="mt-6 space-y-4 rounded-lg border border-line bg-surface p-4"
         >
             <UploadFields id="upload" fileLabel="Image" state={upload} buttonType="submit" />
         </form>
@@ -218,8 +218,8 @@ function MediaCard({ item, onDirtyChange }: MediaCardProps) {
     }
 
     return (
-        <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white">
-            <a href={item.url} target="_blank" rel="noreferrer" className="block bg-zinc-100">
+        <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <a href={item.url} target="_blank" rel="noreferrer" className="block bg-sunk">
                 <MediaPreview
                     item={item}
                     sizes="(min-width: 768px) 33vw, (min-width: 640px) 50vw, 100vw"
@@ -227,7 +227,7 @@ function MediaCard({ item, onDirtyChange }: MediaCardProps) {
                 />
             </a>
             <form onSubmit={submit} noValidate className="flex grow flex-col gap-3 p-3">
-                <p className="text-sm break-words text-zinc-500">
+                <p className="text-sm break-words text-muted">
                     {item.originalName && <>{item.originalName} · </>}
                     {item.width} × {item.height} · {formatSize(item.sizeBytes)}
                 </p>
@@ -249,9 +249,9 @@ function MediaCard({ item, onDirtyChange }: MediaCardProps) {
                     <button type="submit" disabled={form.processing || !form.isDirty} className={primaryButton}>
                         {form.processing ? 'Saving…' : 'Save'}
                     </button>
-                    <output className="text-sm text-zinc-600">
+                    <output className="text-sm text-muted">
                         {outcome === 'saved' && 'Saved.'}
-                        {outcome === 'failed' && <span className="text-red-700">Not saved. Try again.</span>}
+                        {outcome === 'failed' && <span className="text-danger">Not saved. Try again.</span>}
                     </output>
                     <DeleteImage item={item} />
                 </div>
@@ -321,14 +321,14 @@ function DeleteImage({ item }: { item: MediaItem }) {
                 type="button"
                 onClick={open}
                 aria-label={`Delete ${mediaDescription(item)}`}
-                className="ml-auto rounded-md px-2 py-2 text-sm font-medium text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                className="ml-auto rounded-md px-2 py-2 text-sm font-medium text-danger hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
             >
                 Delete
             </button>
             <dialog
                 ref={dialog}
                 aria-labelledby={headingId}
-                className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-zinc-200 bg-white p-5 text-zinc-900 shadow-xl backdrop:bg-zinc-900/40"
+                className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-line bg-surface p-5 text-ink shadow-xl backdrop:bg-ink/40"
             >
                 <h2 id={headingId} className="text-lg font-semibold">
                     Delete this image?
@@ -336,10 +336,10 @@ function DeleteImage({ item }: { item: MediaItem }) {
                 <MediaPreview
                     item={item}
                     sizes="10rem"
-                    className="mt-3 h-auto max-h-32 w-auto max-w-full rounded-md bg-zinc-100"
+                    className="mt-3 h-auto max-h-32 w-auto max-w-full rounded-md bg-sunk"
                 />
                 <div aria-live="polite" className="mt-3 text-sm">
-                    {entries === null && !failure && <p className="text-zinc-600">Checking which entries use it…</p>}
+                    {entries === null && !failure && <p className="text-muted">Checking which entries use it…</p>}
                     {entries?.length === 0 && <p>No entry uses it. The file is removed for good.</p>}
                     {entries !== null && entries.length > 0 && (
                         <>
@@ -357,13 +357,13 @@ function DeleteImage({ item }: { item: MediaItem }) {
                             </ul>
                         </>
                     )}
-                    {failure && <p className="mt-2 text-red-700">{failure}</p>}
+                    {failure && <p className="mt-2 text-danger">{failure}</p>}
                 </div>
                 <div className="mt-5 flex justify-end gap-3">
                     <button
                         type="button"
                         onClick={() => dialog.current?.close()}
-                        className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        className="rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-sunk transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                         Cancel
                     </button>
@@ -371,7 +371,7 @@ function DeleteImage({ item }: { item: MediaItem }) {
                         type="button"
                         onClick={destroy}
                         disabled={entries === null || deleting}
-                        className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-60"
+                        className="rounded-full bg-danger px-4 py-2 text-sm font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger disabled:opacity-60"
                     >
                         {deleting ? 'Deleting…' : 'Delete image'}
                     </button>

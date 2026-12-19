@@ -4,6 +4,8 @@ export interface SharedUser {
     id: number;
     name: string;
     email: string;
+    /** The editor's colour combination, by name; null is the default. */
+    accent: string | null;
 }
 
 export interface AdminNavLink {

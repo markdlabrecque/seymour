@@ -14,7 +14,7 @@ interface MenuItem {
 type Direction = 'up' | 'down';
 
 const button =
-    'rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-white';
+    'rounded-md border border-line bg-surface px-3 py-1 text-sm font-medium hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-pop';
 
 export default function Menu({ pages }: { pages: MenuItem[] }) {
     const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -44,21 +44,21 @@ export default function Menu({ pages }: { pages: MenuItem[] }) {
         <AdminLayout>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-2xl font-semibold tracking-tight">Menu</h1>
-                <Link href="/admin/pages" className="text-sm text-zinc-700 underline underline-offset-4">
+                <Link href="/admin/pages" className="text-sm text-ink/80 underline underline-offset-4">
                     Back to pages
                 </Link>
             </div>
-            <p className="mt-2 text-sm text-zinc-600">
+            <p className="mt-2 text-sm text-muted">
                 Articles always comes first. The front page isn’t listed, because the site’s name links to it. Drafts
                 take their place when they are published.
             </p>
             <output className="sr-only">{notice}</output>
             {pages.length === 0 ? (
-                <p className="mt-6 text-zinc-600">
+                <p className="mt-6 text-muted">
                     No pages are shown in navigation. Tick “Show in navigation” on a page to add it.
                 </p>
             ) : (
-                <ol className="mt-6 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
+                <ol className="mt-6 divide-y divide-line rounded-lg border border-line bg-surface">
                     {pages.map((page, at) => (
                         <li key={page.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                             <div className="flex min-w-0 items-center gap-2">

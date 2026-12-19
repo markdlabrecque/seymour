@@ -28,4 +28,4 @@ export interface WidgetProps<K extends FieldKind = FieldKind> {
 }
 
 export const inputClass =
-    'block w-full min-w-0 rounded-md border border-zinc-300 bg-white px-3 py-2 text-base shadow-xs focus:border-zinc-900 focus:outline-2 focus:outline-zinc-900/20 aria-invalid:border-red-600 disabled:bg-zinc-100 disabled:text-zinc-500';
+    'block w-full min-w-0 rounded-xl border border-transparent bg-sunk px-3.5 py-2.5 text-base transition duration-200 focus:border-accent focus:bg-surface focus:outline-4 focus:outline-accent-soft aria-invalid:border-danger disabled:opacity-60';

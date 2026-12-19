@@ -10,6 +10,7 @@ use crate::http::handlers::pages;
 use crate::models::{Article, Page, Tag, User};
 
 pub mod account;
+pub mod account_accent;
 pub mod article_preview;
 pub mod article_tags;
 pub mod entries;

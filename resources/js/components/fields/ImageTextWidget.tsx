@@ -10,7 +10,7 @@ interface Row {
 }
 
 const button =
-    'rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-40 disabled:hover:bg-white';
+    'rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-medium hover:bg-sunk transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-pop';
 
 /** A key for each row that stays with it as it moves. Rows the server added or dropped count from the end. */
 function useRowKeys(length: number) {
@@ -90,9 +90,9 @@ export default function ImageTextWidget({ schema, value, onChange, errors }: Wid
                         const errorAt = (part: string) => (sentAs < 0 ? undefined : errors[`${name}.${sentAs}${part}`]);
 
                         return (
-                            <li key={key} className="rounded-lg border border-zinc-200 bg-white p-4">
+                            <li key={key} className="rounded-lg border border-line bg-surface p-4">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-sm font-medium text-zinc-500">Row {index + 1}</span>
+                                    <span className="text-sm font-medium text-muted">Row {index + 1}</span>
                                     <div className="flex flex-wrap gap-2">
                                         <button
                                             type="button"
@@ -153,7 +153,7 @@ export default function ImageTextWidget({ schema, value, onChange, errors }: Wid
                 Add image and text
             </button>
             {rows.length >= config.maxRows && (
-                <p className="mt-1 text-sm text-zinc-500">
+                <p className="mt-1 text-sm text-muted">
                     {config.maxRows} rows is the most {config.holder} takes.
                 </p>
             )}

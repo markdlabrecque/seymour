@@ -7,11 +7,173 @@
 @source not '../../storage';
 @source not '../../target';
 
-@theme {
+@theme inline {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+
+    --color-canvas: var(--canvas);
+    --color-surface: var(--surface);
+    --color-pop: var(--pop);
+    --color-sunk: var(--sunk);
+    --color-line: var(--line);
+    --color-ink: var(--ink);
+    --color-muted: var(--muted);
+    --color-accent: var(--accent);
+    --color-accent-fg: var(--accent-fg);
+    --color-accent-soft: var(--accent-soft);
+    --color-ok: var(--ok);
+    --color-ok-fg: var(--ok-fg);
+    --color-ok-soft: var(--ok-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+    --color-warn: var(--warn);
+    --color-warn-soft: var(--warn-soft);
+    --color-danger: var(--danger);
+    --color-danger-soft: var(--danger-soft);
+
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --animate-rise: adm-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    --animate-pop: adm-pop 0.4s var(--ease-spring) both;
+    --animate-pulse-dot: adm-pulse 2.4s ease-in-out infinite;
+    --animate-draw: adm-draw 0.5s 0.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    --animate-spin-fast: spin 0.7s linear infinite;
+
+    @keyframes adm-rise {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+    }
+    @keyframes adm-pop {
+        from {
+            opacity: 0;
+            transform: scale(0.6);
+        }
+    }
+    @keyframes adm-pulse {
+        50% {
+            opacity: 0.35;
+        }
+    }
+    @keyframes adm-draw {
+        to {
+            stroke-dashoffset: 0;
+        }
+    }
+}
+
+/* Applies a class's styles to what sits inside the admin, which the public pages share components with. */
+@custom-variant admin (&:where(.admin, .admin *));
+
+/*
+ * The admin's design tokens. A colour combination sets --accent and --accent2 under data-accent; the
+ * soft tint and the background glow are mixed from them, so a combination needs no other value.
+ * Adding one is a light block, a dark block and an entry in resources/js/lib/accents.ts.
+ */
+.admin,
+.admin [data-accent='default'] {
+    --canvas: #eef3f1;
+    --surface: rgb(255 255 255 / 0.78);
+    --pop: #fff;
+    --sunk: #e6eeeb;
+    --line: rgb(16 60 50 / 0.14);
+    --ink: #12241f;
+    --muted: #566a64;
+    --accent: #0f7a68;
+    --accent2: #3b62b8;
+    --accent-fg: #fff;
+    --accent-mix: 15%;
+    --ok: #0f7a68;
+    --ok-fg: #fff;
+    --ok-soft: #d3ece5;
+    --info: #3b62b8;
+    --info-soft: #dfe7f8;
+    --warn: #8a5a08;
+    --warn-soft: #f6ead0;
+    --danger: #b42318;
+    --danger-soft: #fde4e1;
+    --accent-soft: color-mix(in srgb, var(--accent) var(--accent-mix), var(--canvas));
+    --glow: 16%;
+}
+
+.admin {
+    color-scheme: light dark;
+    background:
+        radial-gradient(60% 50% at 90% 0%, color-mix(in srgb, var(--accent) var(--glow), transparent), transparent 70%),
+        radial-gradient(
+            50% 45% at 0% 100%,
+            color-mix(in srgb, var(--accent2) var(--glow), transparent),
+            transparent 70%
+        ),
+        var(--canvas);
+    background-attachment: fixed;
+    color: var(--ink);
+}
+
+.admin[data-accent='dusk'],
+.admin [data-accent='dusk'] {
+    --accent: #6d4fd8;
+    --accent2: #d9467a;
+}
+.admin[data-accent='ember'],
+.admin [data-accent='ember'] {
+    --accent: #b8461f;
+    --accent2: #c98a12;
+}
+
+@media (prefers-color-scheme: dark) {
+    .admin,
+    .admin [data-accent='default'] {
+        --canvas: #0b1312;
+        --surface: rgb(24 38 35 / 0.72);
+        --pop: #182623;
+        --sunk: #13201e;
+        --line: rgb(160 230 210 / 0.14);
+        --ink: #e4f1ed;
+        --muted: #93aca5;
+        --accent: #5fd6bd;
+        --accent2: #9db7f5;
+        --accent-fg: #06231d;
+        --accent-mix: 20%;
+        --ok: #5fd6bd;
+        --ok-fg: #06231d;
+        --ok-soft: #16352f;
+        --info: #9db7f5;
+        --info-soft: #1c2846;
+        --warn: #eec170;
+        --warn-soft: #33270f;
+        --danger: #ff8f84;
+        --danger-soft: #3d1815;
+        --glow: 14%;
+    }
+    .admin[data-accent='dusk'],
+    .admin [data-accent='dusk'] {
+        --accent: #a891ff;
+        --accent2: #f08ab0;
+        --accent-fg: #0d0f12;
+    }
+    .admin[data-accent='ember'],
+    .admin [data-accent='ember'] {
+        --accent: #f08a5d;
+        --accent2: #f0c060;
+        --accent-fg: #0d0f12;
+    }
+}
+
+/* Motion stops for editors who ask for less of it. The check mark is drawn by animation, so it is shown whole. */
+@media (prefers-reduced-motion: reduce) {
+    .admin *,
+    .admin *::before,
+    .admin *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+    .admin .adm-check path {
+        stroke-dashoffset: 0;
+    }
 }
 
 /* The editor's sticky toolbar and Save bar set these, so focus never lands behind them. */
@@ -77,4 +239,32 @@ html {
     .prose-body s {
         @apply line-through;
     }
+}
+
+/* The editor shows article text inside the admin, so it takes the admin's colours, dark ones included. */
+.admin .prose-body {
+    color: var(--ink);
+}
+.admin .prose-body :is(h2, h3) {
+    color: var(--ink);
+}
+.admin .prose-body a {
+    color: var(--accent);
+}
+.admin .prose-body a:hover {
+    color: var(--ink);
+}
+.admin .prose-body blockquote {
+    border-color: var(--line);
+    color: var(--muted);
+}
+.admin .prose-body :not(pre) > code,
+.admin .prose-body pre {
+    background: var(--sunk);
+}
+.admin .prose-body hr {
+    border-color: var(--line);
+}
+.admin .prose-body figcaption {
+    color: var(--muted);
 }

@@ -27,7 +27,7 @@ export interface MediaItem {
 }
 
 export const primaryButton =
-    'rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60';
+    'rounded-full bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60';
 
 export function mediaDescription(item: MediaItem) {
     return item.alt ?? (item.decorative ? 'Decorative image' : 'Image without alt text');
@@ -134,9 +134,9 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                     onChange={(event) => void choose(event.target.files?.[0] ?? null)}
                     aria-invalid={fileError ? true : undefined}
                     aria-describedby={[fileError ? errorId(fileId) : '', `${fileId}-hint`].join(' ').trim()}
-                    className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:py-1.5 file:font-medium hover:file:bg-zinc-100"
+                    className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:font-medium hover:file:bg-sunk"
                 />
-                <p id={`${fileId}-hint`} className="mt-1 text-sm text-zinc-500">
+                <p id={`${fileId}-hint`} className="mt-1 text-sm text-muted">
                     JPEG, PNG, GIF, WebP, BMP or HEIC, up to 10 MB. Larger JPEG, PNG and WebP photos are made smaller
                     before upload. HEIC photos are saved as JPEG.
                 </p>
@@ -159,11 +159,11 @@ export function UploadFields({ id, fileLabel, state, buttonType }: UploadFieldsP
                 >
                     {preparing ? 'Preparing…' : form.processing ? 'Uploading…' : 'Upload'}
                 </button>
-                <output className="text-sm text-zinc-600">
+                <output className="text-sm text-muted">
                     {resized && <span className="block">{resizedNotice(resized)}</span>}
                     {outcome === 'uploaded' && 'Image uploaded.'}
                     {outcome === 'failed' && (
-                        <span className="text-red-700">The upload failed. Reload the page and try again.</span>
+                        <span className="text-danger">The upload failed. Reload the page and try again.</span>
                     )}
                 </output>
             </div>
@@ -208,7 +208,7 @@ export function AltFields({ id, alt, decorative, onAlt, onDecorative, error }: A
                     type="checkbox"
                     checked={decorative}
                     onChange={(event) => onDecorative(event.target.checked)}
-                    className="size-4 accent-zinc-900"
+                    className="size-4 accent-accent"
                 />
                 Decorative (screen readers skip it)
             </label>

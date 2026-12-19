@@ -28,7 +28,7 @@ export default function SlugWidget({ schema, value, onChange, error, source }: W
                 {label}
             </label>
             <div className="mt-1 flex items-stretch">
-                <span className="flex shrink-0 items-center rounded-l-md border border-r-0 border-zinc-300 bg-zinc-100 px-3 text-sm text-zinc-500">
+                <span className="flex shrink-0 items-center rounded-l-xl bg-sunk px-3 text-sm text-muted">
                     {config.prefix}
                 </span>
                 <input
@@ -48,7 +48,7 @@ export default function SlugWidget({ schema, value, onChange, error, source }: W
                     className={`${inputClass} rounded-l-none`}
                 />
             </div>
-            <p id={hintId} className="mt-1 text-sm text-zinc-500">
+            <p id={hintId} className="mt-1 text-sm text-muted">
                 {config.locked ? config.lockedHint : config.hint}
             </p>
             <FieldError name={name} error={error} />

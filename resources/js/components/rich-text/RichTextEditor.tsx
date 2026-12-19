@@ -186,8 +186,8 @@ export default function RichTextEditor({
                 {label}
             </span>
             <div
-                className={`mt-1 rounded-md border bg-white shadow-xs focus-within:border-zinc-900 focus-within:outline-2 focus-within:outline-zinc-900/20 ${
-                    error ? 'border-red-600' : 'border-zinc-300'
+                className={`mt-1 rounded-xl border bg-sunk shadow-xs focus-within:border-accent focus-within:outline-2 focus-within:outline-accent/25 ${
+                    error ? 'border-danger' : 'border-line'
                 }`}
             >
                 <Toolbar
@@ -225,9 +225,9 @@ export default function RichTextEditor({
                 )}
                 <EditorContent editor={editor} />
             </div>
-            <output className="mt-1 block text-sm text-zinc-600 empty:hidden">{notice}</output>
+            <output className="mt-1 block text-sm text-muted empty:hidden">{notice}</output>
             {error && (
-                <p id={errorId} className="mt-1 text-sm text-red-700">
+                <p id={errorId} className="mt-1 text-sm text-danger">
                     {error}
                 </p>
             )}
@@ -315,7 +315,7 @@ function Toolbar({
         <div
             ref={bar}
             data-sticky-bar
-            className="sticky top-0 z-10 max-h-[60svh] overflow-y-auto rounded-t-md border-b border-zinc-200 bg-white"
+            className="sticky top-0 z-10 max-h-[60svh] overflow-y-auto rounded-t-xl border-b border-line bg-pop"
         >
             <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap gap-1 p-1.5">
                 <ToolButton
@@ -420,7 +420,7 @@ function Toolbar({
                 </ToolButton>
             </div>
             {picking && (
-                <div className="border-t border-zinc-200 p-2">
+                <div className="border-t border-line p-2">
                     <ImagePicker
                         name={`${id}-image`}
                         label="Insert an image from the library"
@@ -485,8 +485,8 @@ function ToolButton({
             aria-keyshortcuts={shortcut}
             title={shortcut ? `${label} (${shortcut.replaceAll('Control', 'Ctrl')})` : label}
             onClick={onClick}
-            className={`min-h-9 min-w-9 rounded px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-zinc-900 ${
-                active ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+            className={`min-h-9 min-w-9 rounded px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-accent ${
+                active ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-sunk'
             }`}
         >
             {children}
@@ -495,7 +495,7 @@ function ToolButton({
 }
 
 function Separator() {
-    return <span aria-hidden="true" className="mx-1 my-1.5 w-px bg-zinc-200" />;
+    return <span aria-hidden="true" className="mx-1 my-1.5 w-px bg-sunk" />;
 }
 
 type LinkableOption = EntryOption & { url: string };
@@ -600,10 +600,10 @@ function LinkForm({
 
     // A nested <form> would submit the article form, so Enter and Escape are handled on the input.
     return (
-        <fieldset className="flex flex-wrap items-end gap-2 border-t border-zinc-200 p-2">
+        <fieldset className="flex flex-wrap items-end gap-2 border-t border-line p-2">
             <legend className="sr-only">Link</legend>
             <div className="min-w-48 grow">
-                <label htmlFor={inputId} className="block text-xs font-medium text-zinc-600">
+                <label htmlFor={inputId} className="block text-xs font-medium text-muted">
                     Link address or title
                 </label>
                 <input
@@ -626,13 +626,13 @@ function LinkForm({
                         setInvalid(false);
                     }}
                     onKeyDown={onKeyDown}
-                    className="mt-0.5 block w-full rounded border border-zinc-300 px-2 py-1 text-sm aria-invalid:border-red-600"
+                    className="mt-0.5 block w-full rounded border border-line px-2 py-1 text-sm aria-invalid:border-danger"
                 />
             </div>
             <button
                 type="button"
                 onClick={apply}
-                className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                className="rounded bg-accent px-3 py-1 text-sm font-medium text-accent-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
                 Apply
             </button>
@@ -640,24 +640,20 @@ function LinkForm({
                 <button
                     type="button"
                     onClick={onRemove}
-                    className="rounded border border-zinc-300 px-3 py-1 text-sm font-medium hover:bg-zinc-100"
+                    className="rounded border border-line px-3 py-1 text-sm font-medium hover:bg-sunk"
                 >
                     Remove link
                 </button>
             )}
-            <button
-                type="button"
-                onClick={onCancel}
-                className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100"
-            >
+            <button type="button" onClick={onCancel} className="rounded px-3 py-1 text-sm text-muted hover:bg-sunk">
                 Cancel
             </button>
             {invalid && (
-                <p id={`${inputId}-error`} className="w-full text-xs text-red-700">
+                <p id={`${inputId}-error`} className="w-full text-xs text-danger">
                     Use an address starting with https://, http://, mailto: or /.
                 </p>
             )}
-            <output id={hintId} className="block w-full text-xs text-zinc-600 empty:hidden">
+            <output id={hintId} className="block w-full text-xs text-muted empty:hidden">
                 {hint}
             </output>
             <div
@@ -670,7 +666,7 @@ function LinkForm({
                 hidden={!list?.length}
                 // Keeps focus in the input while an option is clicked.
                 onMouseDown={(event) => event.preventDefault()}
-                className="max-h-60 w-full overflow-auto rounded-md border border-zinc-300 bg-white py-1 shadow-lg"
+                className="max-h-60 w-full overflow-auto rounded-xl border border-line bg-pop py-1 shadow-lg"
             >
                 {list?.map((option, index) => (
                     // The input keeps focus and handles the keys for every option.
@@ -686,11 +682,11 @@ function LinkForm({
                         // Not on enter: a list appearing under a resting pointer would take the highlight.
                         onMouseMove={() => setActive(index)}
                         onClick={() => onPick(option)}
-                        className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${index === active ? 'bg-zinc-100' : ''}`}
+                        className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${index === active ? 'bg-sunk' : ''}`}
                     >
                         <span className="grow">{option.title}</span>
                         <span className="sr-only">, </span>
-                        <span className="text-xs text-zinc-500">{option.kind}</span>
+                        <span className="text-xs text-muted">{option.kind}</span>
                         {option.status && option.status !== 'published' && (
                             <>
                                 <span className="sr-only">, </span>

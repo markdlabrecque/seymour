@@ -22,9 +22,9 @@ interface Props {
 }
 
 const button =
-    'rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900';
+    'rounded-full px-4 py-2 text-sm font-medium transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
-const secondary = `${button} border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-60`;
+const secondary = `${button} border border-line bg-surface hover:bg-sunk disabled:opacity-60`;
 
 // preserveState keeps the form mounted, so unsaved edits survive the visit...
 const kept = { ...keepsForm, preserveScroll: true, preserveState: true };
@@ -57,7 +57,7 @@ export default function PublicationControls({
             href={previewUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-sm text-zinc-700 underline underline-offset-4"
+            className="text-sm text-ink/80 underline underline-offset-4"
         >
             Preview<span className="sr-only"> (opens in a new tab)</span>
         </a>
@@ -80,7 +80,7 @@ export default function PublicationControls({
         return (
             <div className="flex flex-wrap items-center gap-3">
                 {publicUrl && (
-                    <Link href={publicUrl} className="text-sm text-zinc-700 underline underline-offset-4">
+                    <Link href={publicUrl} className="text-sm text-ink/80 underline underline-offset-4">
                         View public page
                     </Link>
                 )}
@@ -94,7 +94,7 @@ export default function PublicationControls({
                     Unpublish
                 </button>
                 <SaveFailure failure={failure} />
-                <output role="alert" className="text-sm text-red-700">
+                <output role="alert" className="text-sm text-danger">
                     {refused && (
                         <>
                             <strong className="font-semibold">Not unpublished.</strong> Your held edits no longer pass a
@@ -111,7 +111,7 @@ export default function PublicationControls({
         return (
             <div className="flex flex-wrap items-center gap-3">
                 {publishedAt && timeZone && (
-                    <p className="text-sm text-zinc-700">
+                    <p className="text-sm text-ink/80">
                         Goes live <time dateTime={publishedAt}>{formatLocalTime(publishedAt)}</time> ({timeZone})
                     </p>
                 )}
@@ -161,15 +161,13 @@ export default function PublicationControls({
                         if (!blocked) router.post(url, {}, { ...visit, ...visitOptions('Not published', 'Publish') });
                     }}
                     className={`${button} ${
-                        blocked
-                            ? 'cursor-not-allowed bg-zinc-200 text-zinc-600'
-                            : 'bg-green-700 text-white hover:bg-green-800'
+                        blocked ? 'cursor-not-allowed bg-sunk text-muted' : 'bg-ok text-ok-fg hover:brightness-110'
                     }`}
                 >
                     Publish
                 </button>
             </div>
-            <output id={reasonId} className="text-sm text-amber-800">
+            <output id={reasonId} className="text-sm text-warn">
                 {unsaved ? unsavedReason : ''}
             </output>
             <SaveFailure failure={failure} />
@@ -226,7 +224,7 @@ function ScheduleForm({ id, url, timeZone, blocked, reasonId, options }: Schedul
             id={id}
             onSubmit={submit}
             noValidate
-            className="flex flex-col items-start gap-2 rounded-lg border border-zinc-200 bg-white p-3"
+            className="flex flex-col items-start gap-2 rounded-lg border border-line bg-surface p-3"
         >
             <label htmlFor={inputId} className="text-sm font-medium">
                 Go live on
@@ -241,12 +239,12 @@ function ScheduleForm({ id, url, timeZone, blocked, reasonId, options }: Schedul
                 }}
                 aria-describedby={`${zoneId} ${errorId}`}
                 aria-invalid={form.errors.publish_at !== undefined}
-                className="rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                className="rounded-md border border-line px-3 py-2 text-sm"
             />
-            <p id={zoneId} className="text-sm text-zinc-500">
+            <p id={zoneId} className="text-sm text-muted">
                 {timeZone && `Your time zone: ${timeZone}`}
             </p>
-            <output id={errorId} className="text-sm text-red-700">
+            <output id={errorId} className="text-sm text-danger">
                 {form.errors.publish_at}
             </output>
             <button
@@ -254,9 +252,7 @@ function ScheduleForm({ id, url, timeZone, blocked, reasonId, options }: Schedul
                 aria-disabled={blocked || form.processing}
                 aria-describedby={blocked ? reasonId : undefined}
                 className={`${button} ${
-                    blocked
-                        ? 'cursor-not-allowed bg-zinc-200 text-zinc-600'
-                        : 'bg-zinc-900 text-white hover:bg-zinc-700'
+                    blocked ? 'cursor-not-allowed bg-sunk text-muted' : 'bg-accent text-accent-fg hover:brightness-110'
                 }`}
             >
                 Schedule publishing

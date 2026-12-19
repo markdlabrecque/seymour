@@ -45,7 +45,7 @@ export default function PastedImageUpload({ id, libraryUrl, file, remaining, onU
     return (
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- handles keys from its inputs: a nested <form> would submit the entry's form
         <fieldset
-            className="space-y-3 border-b border-zinc-200 p-3"
+            className="space-y-3 border-b border-line p-3"
             onKeyDown={(event) => {
                 if (event.key === 'Escape') cancel();
                 if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
@@ -60,7 +60,7 @@ export default function PastedImageUpload({ id, libraryUrl, file, remaining, onU
                 {remaining > 0 && ` (${remaining} more after this one)`}. Describe it, or mark it decorative.
             </p>
             <FieldError name={`${id}-file`} error={fileError} />
-            {resized && <p className="text-sm text-zinc-600">{resizedNotice(resized)}</p>}
+            {resized && <p className="text-sm text-muted">{resizedNotice(resized)}</p>}
             <AltFields
                 id={id}
                 alt={form.data.alt}
@@ -78,14 +78,10 @@ export default function PastedImageUpload({ id, libraryUrl, file, remaining, onU
                 >
                     {preparing ? 'Preparing…' : form.processing ? 'Uploading…' : 'Upload and insert'}
                 </button>
-                <button
-                    type="button"
-                    onClick={cancel}
-                    className="rounded px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100"
-                >
+                <button type="button" onClick={cancel} className="rounded px-3 py-2 text-sm text-muted hover:bg-sunk">
                     Cancel
                 </button>
-                <output className="text-sm text-red-700">
+                <output className="text-sm text-danger">
                     {outcome === 'failed' && 'The upload failed. Reload the page and try again.'}
                 </output>
             </div>

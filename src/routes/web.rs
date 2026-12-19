@@ -61,6 +61,7 @@ pub fn routes(route: &mut Router) {
                 .get("/account", admin::account::edit)
                 .with_head(Head::new().title("Account"));
             route.put("/account", admin::account::update);
+            route.put("/account/accent", admin::account_accent::update);
 
             route
                 .get("/settings", admin::settings::edit)

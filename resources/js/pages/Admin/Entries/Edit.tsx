@@ -49,7 +49,7 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
                 )}
             </div>
             {notice.held && entry.publication?.status === 'published' && (
-                <p className="mt-4 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                <p className="mt-4 rounded-2xl border border-info/30 bg-info-soft px-4 py-3 text-sm text-info">
                     This form shows edits that are not live yet. Visitors see the published version until you press
                     Publish changes.
                     {notice.leftOut.length > 0 && ` Left out, as it was deleted: ${notice.leftOut.join(', ')}.`}
