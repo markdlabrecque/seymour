@@ -14,7 +14,7 @@ export default function BooleanWidget({ schema, value, onChange, error }: Widget
                     onChange={(event) => onChange(event.target.checked)}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? errorId(name) : undefined}
-                    className="size-4 accent-zinc-900"
+                    className="size-4 accent-accent"
                 />
                 {label}
             </label>

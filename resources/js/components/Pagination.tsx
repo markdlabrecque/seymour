@@ -7,8 +7,8 @@ export interface PageLink {
     active: boolean;
 }
 
-const item = 'inline-flex min-w-9 items-center justify-center rounded-md px-3 py-1.5';
-const link = `${item} border border-zinc-300 bg-white hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900`;
+const item = 'inline-flex min-w-9 items-center justify-center rounded-md px-3 py-1.5 admin:rounded-full';
+const link = `${item} border border-zinc-300 bg-white hover:bg-zinc-100 admin:border-line admin:bg-surface admin:hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900`;
 
 /** Draws nothing for a list that fits on one page, which has no links. */
 export default function Pagination({ links }: { links: PageLink[] }) {
@@ -25,7 +25,7 @@ export default function Pagination({ links }: { links: PageLink[] }) {
                     return (
                         <li key={index}>
                             {entry.url === null ? (
-                                <span className={`${item} text-zinc-400`}>{text}</span>
+                                <span className={`${item} text-zinc-400 admin:text-muted`}>{text}</span>
                             ) : (
                                 <Link
                                     href={entry.url}
@@ -33,7 +33,7 @@ export default function Pagination({ links }: { links: PageLink[] }) {
                                     aria-current={entry.active ? 'page' : undefined}
                                     className={
                                         entry.active
-                                            ? `${item} border border-zinc-900 bg-zinc-900 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900`
+                                            ? `${item} border border-zinc-900 bg-zinc-900 text-white admin:border-accent admin:bg-accent admin:text-accent-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900`
                                             : link
                                     }
                                 >

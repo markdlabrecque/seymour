@@ -12,7 +12,7 @@ import FieldError, { errorId } from './FieldError';
 import type { WidgetProps } from './types';
 
 const button =
-    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-white';
+    'rounded-full border border-line bg-surface px-3 py-2 text-sm font-medium hover:bg-sunk transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-pop';
 
 /** A page of the library, as `GET /admin/media` sends it to a picker. */
 interface LibraryPage {
@@ -159,14 +159,14 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                             <MediaPreview
                                 item={selected}
                                 sizes="20rem"
-                                className="block h-auto max-h-48 w-auto max-w-full rounded-md border border-zinc-200"
+                                className="block h-auto max-h-48 w-auto max-w-full rounded-md border border-line"
                             />
-                            <figcaption className="mt-1 text-sm break-words text-zinc-500">
+                            <figcaption className="mt-1 text-sm break-words text-muted">
                                 {mediaDescription(selected)} · {selected.width} × {selected.height}
                             </figcaption>
                         </figure>
                     ) : (
-                        <p className="text-sm text-zinc-500">{chosen.failed ? `Image ${value}` : 'Loading image…'}</p>
+                        <p className="text-sm text-muted">{chosen.failed ? `Image ${value}` : 'Loading image…'}</p>
                     )}
                 </div>
             )}
@@ -200,7 +200,7 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
             </div>
             <FieldError name={name} error={error} />
             {open && failed && (
-                <p role="alert" className="mt-1 text-sm text-red-700">
+                <p role="alert" className="mt-1 text-sm text-danger">
                     The media library could not be loaded. Reload the page and try again.
                 </p>
             )}
@@ -210,7 +210,7 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                 <div
                     id={panelId}
                     onKeyDown={onKeyDown}
-                    className="mt-2 space-y-4 rounded-lg border border-zinc-200 bg-white p-4"
+                    className="mt-2 space-y-4 rounded-lg border border-line bg-surface p-4"
                 >
                     <search className="flex flex-wrap items-end gap-2">
                         <div className="flex min-w-40 flex-1 flex-col gap-1">
@@ -223,7 +223,7 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                                 maxLength={255}
                                 value={text}
                                 onChange={(event) => setText(event.target.value)}
-                                className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                                className="rounded-full border border-line bg-surface px-3 py-2 text-sm transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                             />
                         </div>
                         <button type="button" onClick={search} className={button}>
@@ -231,9 +231,9 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                         </button>
                     </search>
                     {items === null ? (
-                        !failed && <p className="text-sm text-zinc-500">Loading the library…</p>
+                        !failed && <p className="text-sm text-muted">Loading the library…</p>
                     ) : items.length === 0 ? (
-                        <p className="text-sm text-zinc-500">
+                        <p className="text-sm text-muted">
                             {library.q ? `No images match “${library.q}”.` : 'No images yet. Upload one below.'}
                         </p>
                     ) : (
@@ -244,11 +244,11 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                                         type="button"
                                         aria-pressed={item.id === value}
                                         onClick={() => pick(item)}
-                                        className="block w-full overflow-hidden rounded-md border border-zinc-200 bg-zinc-100 text-left hover:border-zinc-500 focus-visible:outline-2 focus-visible:outline-zinc-900 aria-pressed:border-zinc-900 aria-pressed:ring-2 aria-pressed:ring-zinc-900"
+                                        className="block w-full overflow-hidden rounded-md border border-line bg-sunk text-left hover:border-accent focus-visible:outline-2 focus-visible:outline-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent"
                                     >
                                         {/* No srcset: on a high-density phone each tile would pick a larger copy. */}
                                         <MediaPreview item={item} className="aspect-4/3 h-auto w-full object-contain" />
-                                        <span className="block truncate bg-white px-2 py-1 text-xs text-zinc-600">
+                                        <span className="block truncate bg-surface px-2 py-1 text-xs text-muted">
                                             {item.alt || item.originalName || `${item.width} × ${item.height}`}
                                         </span>
                                     </button>
@@ -279,12 +279,12 @@ export function ImagePicker({ name, label, libraryUrl, value, onChange, error, o
                             >
                                 Next
                             </button>
-                            <p aria-live="polite" className="text-sm text-zinc-600">
+                            <p aria-live="polite" className="text-sm text-muted">
                                 Page {library.currentPage} of {library.lastPage}
                             </p>
                         </nav>
                     )}
-                    <div className="space-y-4 border-t border-zinc-200 pt-4">
+                    <div className="space-y-4 border-t border-line pt-4">
                         <UploadFields
                             id={`${name}-upload`}
                             fileLabel="New image file"

@@ -58,14 +58,14 @@ export default function Index({
                     {menuPath && (
                         <Link
                             href={menuPath}
-                            className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                            className="rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium hover:bg-sunk transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                         >
                             Menu order
                         </Link>
                     )}
                     <Link
                         href={`${adminPath}/create`}
-                        className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        className="rounded-full bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                         New {label.toLowerCase()}
                     </Link>
@@ -83,13 +83,13 @@ export default function Index({
                 offersClear={filtered && (entries.length > 0 || links.length > 0)}
             />
             {entries.length === 0 ? (
-                <p className="mt-6 text-zinc-600">
+                <p className="mt-6 text-muted">
                     {links.length > 0 ? (
                         'There is nothing on this page.'
                     ) : filtered ? (
                         <>
                             {noMatch(plural.toLowerCase(), q, status)}{' '}
-                            <Link href={adminPath} className="text-zinc-900 underline underline-offset-4">
+                            <Link href={adminPath} className="text-ink underline underline-offset-4">
                                 Clear {q === null ? 'filter' : status === null ? 'search' : 'search and filter'}
                             </Link>
                         </>
@@ -98,9 +98,14 @@ export default function Index({
                     )}
                 </p>
             ) : (
-                <ul className="mt-6 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
-                    {entries.map((entry) => (
-                        <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <ul className="mt-6 grid gap-2.5">
+                    {entries.map((entry, index) => (
+                        <li
+                            key={entry.id}
+                            // Rows rise in one after another; later ones on a long page come in together.
+                            style={{ animationDelay: `${Math.min(index, 10) * 45}ms` }}
+                            className="flex animate-rise flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-3 backdrop-blur transition duration-300 ease-spring hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-16px_rgb(10_60_50/0.45)]"
+                        >
                             <div className="min-w-0 flex-1 basis-80">
                                 <Link
                                     href={`${adminPath}/${entry.id}/edit`}
@@ -108,12 +113,12 @@ export default function Index({
                                 >
                                     {entry.title}
                                 </Link>
-                                <p className="text-sm text-zinc-500">
+                                <p className="text-sm text-muted">
                                     {entry.publicUrl && <>{entry.publicUrl} · </>}updated{' '}
                                     <time dateTime={entry.updatedAt}>{formatDate(entry.updatedAt, timeZone)}</time>
                                 </p>
                                 {entry.extract && (
-                                    <p className="mt-1 text-sm break-words text-zinc-700">
+                                    <p className="mt-1 text-sm break-words text-ink/80">
                                         …
                                         <Extract segments={entry.extract} />…
                                     </p>
@@ -124,7 +129,7 @@ export default function Index({
                                     {entry.publication.status === 'scheduled' &&
                                         entry.publication.publishedAt &&
                                         editorTimeZone && (
-                                            <p className="text-sm text-zinc-500">
+                                            <p className="text-sm text-muted">
                                                 Goes live{' '}
                                                 <time dateTime={entry.publication.publishedAt}>
                                                     {formatLocalTime(entry.publication.publishedAt)}
@@ -134,7 +139,7 @@ export default function Index({
                                         )}
                                     <StatusBadge status={entry.publication.status} />
                                     {entry.held && (
-                                        <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                                        <span className="inline-flex animate-pop items-center gap-1.5 rounded-full bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">
                                             Edits not published
                                         </span>
                                     )}
@@ -162,7 +167,7 @@ function noMatch(plural: string, q: string | null, status: PublicationStatus | n
 }
 
 const control =
-    'rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900';
+    'rounded-full border border-line bg-surface px-3 py-2 text-sm transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
 interface SearchProps {
     adminPath: string;
@@ -224,7 +229,7 @@ function Search({ adminPath, plural, statuses, searchesText, q, status, offersCl
                         </select>
                     </div>
                 )}
-                <button type="submit" className={`${control} font-medium hover:bg-zinc-100`}>
+                <button type="submit" className={`${control} font-medium hover:bg-sunk`}>
                     Search
                 </button>
                 {offersClear && (

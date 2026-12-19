@@ -3,7 +3,7 @@ import type { Failure } from '@/components/admin/saveFailure';
 /** Always rendered, so that screen readers hear a message that arrives in it. */
 export default function SaveFailure({ failure }: { failure: Failure | null }) {
     return (
-        <output className="text-sm text-red-700">
+        <output className="text-sm text-danger">
             {failure && (
                 <>
                     <strong className="font-semibold">{failure.label}.</strong>{' '}

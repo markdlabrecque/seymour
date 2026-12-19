@@ -12,7 +12,7 @@ export interface ImageOptions {
 }
 
 const button =
-    'rounded border border-zinc-300 bg-white px-2 py-1 text-xs font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-zinc-900';
+    'rounded border border-line bg-surface px-2 py-1 text-xs font-medium hover:bg-sunk focus-visible:outline-2 focus-visible:outline-accent';
 
 /** A body image in the editor: its thumbnail and alt text from the library, its caption, and buttons to move it. */
 export default function RichTextImage({
@@ -40,8 +40,8 @@ export default function RichTextImage({
     return (
         <NodeViewWrapper
             as="figure"
-            className={`my-4 rounded-md border bg-zinc-50 p-3 ${
-                selected ? 'border-zinc-900 ring-2 ring-zinc-900/20' : 'border-zinc-200'
+            className={`my-4 rounded-md border bg-sunk p-3 ${
+                selected ? 'border-accent ring-2 ring-accent/25' : 'border-line'
             }`}
         >
             <div contentEditable={false} className="space-y-2 text-sm">
@@ -52,20 +52,20 @@ export default function RichTextImage({
                             <MediaPreview
                                 item={chosen.item}
                                 sizes="20rem"
-                                className="pointer-events-none block h-auto max-h-48 w-auto max-w-full rounded border border-zinc-200"
+                                className="pointer-events-none block h-auto max-h-48 w-auto max-w-full rounded border border-line"
                             />
                         </div>
-                        <p className="text-zinc-600">Alt text: {mediaDescription(chosen.item)}</p>
+                        <p className="text-muted">Alt text: {mediaDescription(chosen.item)}</p>
                     </>
                 ) : chosen.failed ? (
-                    <p role="alert" className="text-red-700">
+                    <p role="alert" className="text-danger">
                         This image could not be loaded. If it was deleted from the library, remove it to save the text.
                     </p>
                 ) : (
-                    <p className="text-zinc-500">Loading image…</p>
+                    <p className="text-muted">Loading image…</p>
                 )}
                 <div>
-                    <label htmlFor={captionId} className="block text-xs font-medium text-zinc-600">
+                    <label htmlFor={captionId} className="block text-xs font-medium text-muted">
                         Caption
                     </label>
                     <input
@@ -83,7 +83,7 @@ export default function RichTextImage({
                             // Otherwise Enter would submit the entry's form.
                             if (event.key === 'Enter') event.preventDefault();
                         }}
-                        className="mt-0.5 block w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm"
+                        className="mt-0.5 block w-full rounded border border-line bg-surface px-2 py-1 text-sm"
                     />
                 </div>
                 <div className="flex flex-wrap gap-2">

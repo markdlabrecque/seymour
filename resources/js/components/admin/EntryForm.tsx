@@ -47,10 +47,23 @@ interface Props {
 /** The buttons that write a stored entry. Each names what it does when it fails or is refused. */
 type Button = 'save' | 'publish' | 'discard';
 
+/** What the editor writes comes first, in a card of its own; slug, date, image, tags and the rest follow. */
+const WRITING: FieldSchema['kind'][] = ['text', 'richText', 'imageText'];
+
+function sections(fields: FieldSchema[]) {
+    const writing = fields.filter(({ kind }) => WRITING.includes(kind));
+    const details = fields.filter(({ kind }) => !WRITING.includes(kind));
+
+    return [
+        { title: 'Writing', fields: writing },
+        { title: 'Details', fields: details },
+    ].filter(({ fields: group }) => group.length > 0);
+}
+
 const DISCARD_QUESTION = 'Discard the edits that are not live yet, and show the live text again?';
 
 const button =
-    'rounded-md px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60';
+    'rounded-full px-4 py-2 font-medium transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60';
 
 export default function EntryForm({ form, schemaVersion, fields, action, submitLabel, stored, live = false }: Props) {
     const errors: Record<string, string | undefined> = form.errors;
@@ -80,11 +93,19 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
     // Widgets read some things only as they mount, so a restored copy mounts them afresh.
     const [restores, setRestores] = useState(0);
     const [notice, setNotice] = useState('');
+    // Shows a check mark in the Save bar for a moment after a save, until the editor types again.
+    const [saved, setSaved] = useState(false);
     const formElement = useRef<HTMLFormElement>(null);
     const submitButton = useRef<HTMLButtonElement>(null);
     const saveBar = useRef<HTMLDivElement>(null);
 
     useUnsavedWarning(form.isDirty);
+    if (saved && form.isDirty) setSaved(false);
+    useEffect(() => {
+        if (!saved) return;
+        const timer = window.setTimeout(() => setSaved(false), 3000);
+        return () => window.clearTimeout(timer);
+    }, [saved]);
     useStickyInset(saveBar, 'bottom');
 
     // Capture phase, so the shortcut works from any field, whatever the field does with keys itself.
@@ -166,6 +187,7 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             // The server cleans values, such as trimming a title or lowercasing a slug, so its copy
             // is the new baseline. Anything typed while the save was in flight stays unsaved...
             onSuccess: (page) => {
+                if (button === 'save') setSaved(true);
                 const entry = page.props['entry'] as Entry | undefined;
                 // A new entry's form has gone by now. A stored one's copy goes once it is clean.
                 if (action.method === 'post') draft.saved();
@@ -211,37 +233,45 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             )}
             <output className="sr-only">{notice}</output>
             {outdated && (
-                <p
-                    role="alert"
-                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-                >
+                <p role="alert" className="rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
                     This editor is out of date for the server. Reload the page before making changes.
                 </p>
             )}
-            {fields.map((schema) => {
-                const below = errorsFor(schema.name);
-                // Only a new entry's slug follows its source: a stored address may already be shared.
-                const from = action.method === 'post' && schema.kind === 'slug' ? schema.config.source : null;
-                const source = from ? form.data[from] : undefined;
+            {sections(fields).map(({ title, fields: group }) => (
+                <section
+                    key={title}
+                    aria-labelledby={`section-${title}`}
+                    className="animate-rise space-y-5 rounded-3xl border border-line bg-surface p-5 backdrop-blur-md"
+                >
+                    <h2 id={`section-${title}`} className="text-sm font-semibold">
+                        {title}
+                    </h2>
+                    {group.map((schema) => {
+                        const below = errorsFor(schema.name);
+                        // Only a new entry's slug follows its source: a stored address may already be shared.
+                        const from = action.method === 'post' && schema.kind === 'slug' ? schema.config.source : null;
+                        const source = from ? form.data[from] : undefined;
 
-                return (
-                    <FieldWidget
-                        key={`${schema.name}:${restores}:${loads}`}
-                        schema={schema}
-                        value={form.data[schema.name] ?? null}
-                        onChange={(value) => form.setData(schema.name, value)}
-                        onLoad={(value) => {
-                            // A restored value is the editor's own unsaved writing, never the stored one.
-                            if (restores > 0) return;
-                            form.setData(schema.name, value);
-                            form.setDefaults(schema.name, value);
-                        }}
-                        error={Object.values(below)[0]}
-                        errors={below}
-                        source={typeof source === 'string' ? source : undefined}
-                    />
-                );
-            })}
+                        return (
+                            <FieldWidget
+                                key={`${schema.name}:${restores}:${loads}`}
+                                schema={schema}
+                                value={form.data[schema.name] ?? null}
+                                onChange={(value) => form.setData(schema.name, value)}
+                                onLoad={(value) => {
+                                    // A restored value is the editor's own unsaved writing, never the stored one.
+                                    if (restores > 0) return;
+                                    form.setData(schema.name, value);
+                                    form.setDefaults(schema.name, value);
+                                }}
+                                error={Object.values(below)[0]}
+                                errors={below}
+                                source={typeof source === 'string' ? source : undefined}
+                            />
+                        );
+                    })}
+                </section>
+            ))}
             {errors['updated_at'] && (
                 <SaveConflict
                     message={errors['updated_at']}
@@ -255,50 +285,92 @@ export default function EntryForm({ form, schemaVersion, fields, action, submitL
             <div
                 ref={saveBar}
                 data-sticky-bar
-                className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-3 border-t border-zinc-200 bg-white p-3"
+                className="pointer-events-none sticky bottom-0 z-10 flex justify-center py-3"
             >
-                <button
-                    ref={submitButton}
-                    type="submit"
-                    title="Save (Ctrl+S)"
-                    aria-keyshortcuts="Control+S Meta+S"
-                    disabled={form.processing || outdated}
-                    className={`${button} bg-zinc-900 text-white hover:bg-zinc-700`}
-                >
-                    {form.processing && pressed === 'save' ? 'Saving…' : submitLabel}
-                </button>
-                {live && (
-                    <>
-                        <button
-                            type="button"
-                            disabled={form.processing || outdated}
-                            onClick={() => save(stored?.seen.version, 'publish')}
-                            className={`${button} bg-green-700 text-white hover:bg-green-800`}
-                        >
-                            {form.processing && pressed === 'publish' ? 'Publishing…' : 'Publish changes'}
-                        </button>
-                        <button
-                            type="button"
-                            disabled={form.processing || outdated}
-                            onClick={() => {
-                                if (window.confirm(DISCARD_QUESTION)) save(stored?.seen.version, 'discard');
-                            }}
-                            className={`${button} border border-zinc-300 bg-white hover:bg-zinc-100`}
-                        >
-                            {form.processing && pressed === 'discard' ? 'Discarding…' : 'Discard edits'}
-                        </button>
-                    </>
-                )}
-                {form.isDirty && <span className="text-sm text-zinc-500">Unsaved changes</span>}
-                <SaveFailure failure={failure} />
-                {/* The field that was refused can be far above this bar. A stale copy has its own notice. */}
-                <output className="text-sm text-red-700">
-                    {Object.keys(errors).some((key) => key !== 'updated_at') && (
+                <div className="pointer-events-auto flex w-max max-w-full flex-wrap items-center gap-2 rounded-[28px] border border-line bg-pop/90 p-1.5 shadow-[0_16px_40px_-14px_rgb(10_60_50/0.45)] backdrop-blur-xl sm:rounded-full">
+                    <span className="flex min-w-32 items-center gap-2 pl-3.5 text-sm text-muted">
+                        {form.isDirty ? (
+                            <>
+                                <span aria-hidden="true" className="size-2 animate-pop rounded-full bg-warn" />
+                                Unsaved changes
+                            </>
+                        ) : (
+                            saved && (
+                                <>
+                                    <svg
+                                        aria-hidden="true"
+                                        viewBox="0 0 16 16"
+                                        className="adm-check size-4 text-ok"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    >
+                                        <path
+                                            d="M3 8.5 6.5 12 13 4.5"
+                                            strokeDasharray="20"
+                                            strokeDashoffset="20"
+                                            className="animate-draw"
+                                        />
+                                    </svg>
+                                    Saved
+                                </>
+                            )
+                        )}
+                    </span>
+                    <button
+                        ref={submitButton}
+                        type="submit"
+                        title="Save (Ctrl+S)"
+                        aria-keyshortcuts="Control+S Meta+S"
+                        disabled={form.processing || outdated}
+                        className={`${button} bg-accent text-accent-fg hover:brightness-110`}
+                    >
+                        {form.processing && pressed === 'save' ? (
+                            <>
+                                <span
+                                    aria-hidden="true"
+                                    className="mr-2 inline-block size-3.5 animate-spin-fast rounded-full border-2 border-current border-r-transparent align-[-2px]"
+                                />
+                                Saving…
+                            </>
+                        ) : (
+                            submitLabel
+                        )}
+                    </button>
+                    {live && (
                         <>
-                            <strong className="font-semibold">Not saved.</strong> Check the message by the field.
+                            <button
+                                type="button"
+                                disabled={form.processing || outdated}
+                                onClick={() => save(stored?.seen.version, 'publish')}
+                                className={`${button} bg-ok text-ok-fg hover:brightness-110`}
+                            >
+                                {form.processing && pressed === 'publish' ? 'Publishing…' : 'Publish changes'}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={form.processing || outdated}
+                                onClick={() => {
+                                    if (window.confirm(DISCARD_QUESTION)) save(stored?.seen.version, 'discard');
+                                }}
+                                className={`${button} border border-line bg-surface hover:bg-sunk`}
+                            >
+                                {form.processing && pressed === 'discard' ? 'Discarding…' : 'Discard edits'}
+                            </button>
                         </>
                     )}
-                </output>
+                    <SaveFailure failure={failure} />
+                    {/* The field that was refused can be far above this bar. A stale copy has its own notice. */}
+                    <output className="text-sm text-danger">
+                        {Object.keys(errors).some((key) => key !== 'updated_at') && (
+                            <>
+                                <strong className="font-semibold">Not saved.</strong> Check the message by the field.
+                            </>
+                        )}
+                    </output>
+                </div>
             </div>
         </form>
     );

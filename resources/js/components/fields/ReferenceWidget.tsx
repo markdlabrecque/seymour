@@ -127,7 +127,7 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                         hidden={!open || !options?.length}
                         // Keeps focus in the input, whose blur would close the list before a click or scroll.
                         onMouseDown={(event) => event.preventDefault()}
-                        className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border border-zinc-300 bg-white py-1 shadow-lg"
+                        className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-line bg-pop py-1 shadow-lg"
                     >
                         {options?.map((option, index) => (
                             // The input keeps focus and handles the keys for every option.
@@ -142,7 +142,7 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                                 aria-selected={option.id === selectedId}
                                 onMouseEnter={() => setActive(index)}
                                 onClick={() => pick(option)}
-                                className={`cursor-pointer px-3 py-2 ${index === active ? 'bg-zinc-100' : ''} ${option.id === selectedId ? 'font-medium' : ''}`}
+                                className={`cursor-pointer px-3 py-2 ${index === active ? 'bg-sunk' : ''} ${option.id === selectedId ? 'font-medium' : ''}`}
                             >
                                 {option.title}
                             </div>
@@ -157,13 +157,13 @@ export default function ReferenceWidget({ schema, value, onChange, error }: Widg
                             close();
                         }}
                         aria-label={`Clear ${label.toLowerCase()}`}
-                        className="shrink-0 rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        className="shrink-0 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                         Clear
                     </button>
                 )}
             </div>
-            <output id={hintId} className="mt-1 block text-sm text-zinc-500">
+            <output id={hintId} className="mt-1 block text-sm text-muted">
                 {failed
                     ? 'The list could not be loaded. Reload the page and try again.'
                     : open && options?.length === 0

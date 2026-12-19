@@ -19,7 +19,8 @@ impl inertia::Middleware for HandleInertiaRequests {
         head::merge(Head::new().title_template(template).og_site_name(&name));
 
         let admin_nav = user.as_ref().map(|_| admin::nav());
-        let user = user.map(|user| json!({ "id": user.id, "name": user.name, "email": user.email }));
+        let user =
+            user.map(|user| json!({ "id": user.id, "name": user.name, "email": user.email, "accent": user.accent }));
 
         // The admin has its own navigation.
         let is_admin = request.resembles("admin") || request.resembles("admin/*");

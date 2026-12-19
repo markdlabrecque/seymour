@@ -147,14 +147,14 @@ export default function TagsWidget({ schema, value, onChange, error }: WidgetPro
                     {tags.map((tag) => (
                         <li
                             key={keyOf(tag)}
-                            className="flex items-center gap-1 rounded-full bg-zinc-100 py-1 pr-1 pl-3 text-sm"
+                            className="flex items-center gap-1 rounded-full bg-sunk py-1 pr-1 pl-3 text-sm"
                         >
                             <span>{nameOf(tag)}</span>
                             <button
                                 type="button"
                                 onClick={() => remove(tag)}
                                 aria-label={`Remove ${nameOf(tag)}`}
-                                className="rounded-full px-2 text-zinc-600 hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-zinc-900"
+                                className="rounded-full px-2 text-muted hover:bg-line focus-visible:outline-2 focus-visible:outline-accent"
                             >
                                 ×
                             </button>
@@ -196,7 +196,7 @@ export default function TagsWidget({ schema, value, onChange, error }: WidgetPro
                     hidden={!open || options.length === 0}
                     // Keeps focus in the input, whose blur would add the typed word before a click lands.
                     onMouseDown={(event) => event.preventDefault()}
-                    className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border border-zinc-300 bg-white py-1 shadow-lg"
+                    className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-line bg-pop py-1 shadow-lg"
                 >
                     {options.map((option, index) => (
                         // The input keeps focus and handles the keys for every option.
@@ -211,14 +211,14 @@ export default function TagsWidget({ schema, value, onChange, error }: WidgetPro
                             aria-selected={index === active}
                             onMouseEnter={() => setActive(index)}
                             onClick={() => add(option)}
-                            className={`cursor-pointer px-3 py-2 ${index === active ? 'bg-zinc-100' : ''}`}
+                            className={`cursor-pointer px-3 py-2 ${index === active ? 'bg-sunk' : ''}`}
                         >
                             {option.name}
                         </div>
                     ))}
                 </div>
             </div>
-            <p id={hintId} className="mt-1 text-sm text-zinc-500">
+            <p id={hintId} className="mt-1 text-sm text-muted">
                 {failed
                     ? 'The tags in use could not be loaded. You can still type new ones.'
                     : `Press Enter or comma to add a tag. Up to ${config.maxTags} tags of ${config.maxLength} characters.`}

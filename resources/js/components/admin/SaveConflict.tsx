@@ -31,7 +31,7 @@ export default function SaveConflict({
         <div
             ref={box}
             role="alert"
-            className="flex scroll-mb-6 flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            className="flex scroll-mb-6 flex-wrap items-center justify-between gap-3 rounded-md border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn"
         >
             <p>
                 <strong className="font-semibold">{label}.</strong> {message} What you typed is still here.
@@ -45,7 +45,7 @@ export default function SaveConflict({
                     type="button"
                     disabled={saving}
                     onClick={onSaveAnyway}
-                    className="rounded-md bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
+                    className="rounded-full bg-accent px-3 py-1.5 font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                 >
                     {anywayLabel}
                 </button>

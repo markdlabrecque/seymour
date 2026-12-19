@@ -1,7 +1,7 @@
 import { Form, usePage } from '@inertiajs/react';
 
-import FieldError, { errorId } from '@/components/fields/FieldError';
-import { inputClass } from '@/components/fields/types';
+import AccentPicker from '@/components/admin/AccentPicker';
+import FloatField from '@/components/fields/FloatField';
 import AdminLayout from '@/layouts/AdminLayout';
 import { formatLocalTime, useTimeZone } from '@/lib/date';
 
@@ -29,7 +29,7 @@ export default function Edit() {
                 <h2 id="backups" className="text-lg font-semibold">
                     Backups
                 </h2>
-                <p className="mt-1 text-sm text-zinc-600">
+                <p className="mt-1 text-sm text-muted">
                     {backup?.madeAt
                         ? timeZone && (
                               <>
@@ -41,6 +41,15 @@ export default function Edit() {
                           ? 'Could not check the backup folder.'
                           : 'No backup has been made yet.'}
                 </p>
+            </section>
+            <section aria-labelledby="colours" className="mt-8">
+                <h2 id="colours" className="text-lg font-semibold">
+                    Colours
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                    The colours of the admin for you. Other editors keep their own.
+                </p>
+                <AccentPicker />
             </section>
             <h2 className="mt-8 text-lg font-semibold">Password</h2>
             <Form<PasswordForm>
@@ -54,27 +63,21 @@ export default function Edit() {
                 {({ errors, processing }) => (
                     <>
                         {fields.map(({ name, label, autoComplete }) => (
-                            <div key={name}>
-                                <label htmlFor={name} className="block text-sm font-medium">
-                                    {label}
-                                </label>
-                                <input
-                                    id={name}
-                                    name={name}
-                                    type="password"
-                                    autoComplete={autoComplete}
-                                    required
-                                    aria-invalid={errors[name] ? true : undefined}
-                                    aria-describedby={errors[name] ? errorId(name) : undefined}
-                                    className={`${inputClass} mt-1`}
-                                />
-                                <FieldError name={name} error={errors[name]} />
-                            </div>
+                            <FloatField
+                                key={name}
+                                id={name}
+                                name={name}
+                                label={label}
+                                type="password"
+                                autoComplete={autoComplete}
+                                required
+                                error={errors[name]}
+                            />
                         ))}
                         <button
                             type="submit"
                             disabled={processing}
-                            className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
+                            className="rounded-full bg-accent px-4 py-2 font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                         >
                             {processing ? 'Saving…' : 'Change password'}
                         </button>

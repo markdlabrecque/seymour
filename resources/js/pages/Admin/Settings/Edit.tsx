@@ -1,7 +1,6 @@
 import { Form, usePage } from '@inertiajs/react';
 
-import FieldError, { errorId } from '@/components/fields/FieldError';
-import { inputClass } from '@/components/fields/types';
+import FloatField from '@/components/fields/FloatField';
 import AdminLayout from '@/layouts/AdminLayout';
 
 interface SettingsForm {
@@ -22,27 +21,19 @@ export default function Edit() {
             >
                 {({ errors, processing }) => (
                     <>
-                        <div>
-                            <label htmlFor="name" className="block text-sm font-medium">
-                                Site name
-                            </label>
-                            <input
-                                id="name"
-                                name="name"
-                                type="text"
-                                defaultValue={name}
-                                required
-                                maxLength={60}
-                                aria-invalid={errors.name ? true : undefined}
-                                aria-describedby={errors.name ? errorId('name') : undefined}
-                                className={`${inputClass} mt-1`}
-                            />
-                            <FieldError name="name" error={errors.name} />
-                        </div>
+                        <FloatField
+                            id="name"
+                            name="name"
+                            label="Site name"
+                            defaultValue={name}
+                            required
+                            maxLength={60}
+                            error={errors.name}
+                        />
                         <button
                             type="submit"
                             disabled={processing}
-                            className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-60"
+                            className="rounded-full bg-accent px-4 py-2 font-medium text-accent-fg hover:brightness-110 transition duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                         >
                             {processing ? 'Saving…' : 'Save'}
                         </button>
