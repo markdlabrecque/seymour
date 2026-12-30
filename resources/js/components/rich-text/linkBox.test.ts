@@ -83,7 +83,10 @@ async function type(value: string) {
     });
 }
 
-const searched = () => act(async () => void (await vi.runAllTimersAsync()));
+const searched = () =>
+    act(async () => {
+        await vi.runAllTimersAsync();
+    });
 
 describe('the link box', () => {
     it('does not pick an earlier match while the search for new text is pending', async () => {
