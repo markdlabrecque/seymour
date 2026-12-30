@@ -82,6 +82,7 @@ export function useMediaUpload(url: string, onUploaded: (item: MediaItem) => voi
     }
 
     useEffect(() => {
+        // oxlint-disable-next-line react/set-state-in-effect -- choosing the starting file is async work that has to begin after mount
         if (file) void choose(file);
         // oxlint-disable-next-line react-hooks/exhaustive-deps -- only the file the form starts with; later ones come through `choose`
     }, []);
