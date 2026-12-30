@@ -37,7 +37,9 @@ async fn a_wrong_password_is_rejected(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn sign_in_is_throttled_after_five_failures(app: Application) -> laravel::Result<()> {
+async fn the_sixth_sign_in_within_a_minute_is_refused_even_with_the_right_password(
+    app: Application,
+) -> laravel::Result<()> {
     editor().await?;
 
     for _ in 0..5 {
@@ -52,7 +54,7 @@ async fn sign_in_is_throttled_after_five_failures(app: Application) -> laravel::
         .from("/login")
         .form([("email", "editor@example.com"), ("password", "correct-horse")])
         .await
-        .assert_invalid_messages(&[("email", "Too many sign-in attempts")])
+        .assert_invalid_messages(&[("email", "Too many login attempts")])
         .assert_guest();
 
     app.travel(2.minutes());
@@ -62,6 +64,55 @@ async fn sign_in_is_throttled_after_five_failures(app: Application) -> laravel::
         .await
         .assert_redirect_to("/admin/articles")
         .assert_authenticated();
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_successful_sign_in_clears_the_count(app: Application) -> laravel::Result<()> {
+    editor().await?;
+
+    for _ in 0..2 {
+        for _ in 0..4 {
+            app.post("/login")
+                .from("/login")
+                .form([("email", "editor@example.com"), ("password", "wrong")])
+                .await
+                .assert_invalid_messages(&[("email", "do not match")]);
+        }
+
+        app.post("/login")
+            .form([("email", "editor@example.com"), ("password", "correct-horse")])
+            .await
+            .assert_redirect_to("/admin/articles")
+            .assert_authenticated();
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_limited_account_does_not_lock_out_others(app: Application) -> laravel::Result<()> {
+    editor().await?;
+    let other = create!(User::factory() { email: "other@example.com", password: "battery-staple" }).await?;
+
+    for _ in 0..5 {
+        app.post("/login")
+            .from("/login")
+            .form([("email", "editor@example.com"), ("password", "wrong")])
+            .await
+            .assert_invalid_messages(&[("email", "do not match")]);
+    }
+    app.post("/login")
+        .from("/login")
+        .form([("email", "editor@example.com"), ("password", "correct-horse")])
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts")])
+        .assert_guest();
+
+    app.post("/login")
+        .form([("email", "other@example.com"), ("password", "battery-staple")])
+        .await
+        .assert_redirect_to("/admin/articles")
+        .assert_authenticated_as(&other);
     Ok(())
 }
 
