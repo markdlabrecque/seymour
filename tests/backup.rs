@@ -214,9 +214,8 @@ async fn a_restore_brings_back_changed_writing_and_a_removed_image(app: Applicat
     let restore = site.restore(&taken)?;
     assert!(restore.ok, "{}", restore.output);
 
-    // The same running application, whose connections the swap cut: its first query fails, and
-    // the framework connects again.
-    app.get("/articles/harbour").await.assert_status(500);
+    // The same running application, whose connections the swap cut: the framework connects again
+    // and runs the query once more.
     app.get("/articles/harbour")
         .await
         .assert_inertia()
