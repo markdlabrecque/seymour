@@ -14,8 +14,8 @@ use serde_json::{Map, Value};
 
 use super::entry_held_edit;
 use crate::content::search::{self, Segment};
-use crate::content::{self, ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, State};
-use crate::models::{HeldEdit, User};
+use crate::content::{self, ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, Saver, State};
+use crate::models::{HeldEdit, User, VersionKind};
 use crate::support::page_links;
 
 const PER_PAGE: u64 = 50;
@@ -159,8 +159,15 @@ pub async fn create<M: ContentType>() -> laravel::Result<Page> {
     ))
 }
 
-pub async fn store<M: ContentType>(request: Request) -> laravel::Result<Redirect> {
-    let entry = Fields::<M>::store(request.parse()?).await?;
+pub async fn store<M: ContentType>(
+    Authenticated(user): Authenticated<User>,
+    request: Request,
+) -> laravel::Result<Redirect> {
+    let saver = Saver {
+        user_id: user.id,
+        kind: VersionKind::Saved,
+    };
+    let entry = Fields::<M>::store(request.parse()?, Some(&saver)).await?;
 
     Ok(redirect!(edit::<M>, &entry).with("status", M::CREATED_MESSAGE))
 }
@@ -202,7 +209,11 @@ pub async fn update<M: ContentType>(
         Fields::<M>::keep(input, &mut entry, seen, user.id).await?;
         return Ok(redirect!(edit::<M>, &entry).with("status", entry_held_edit::HELD_MESSAGE));
     }
-    Fields::<M>::save(input, &mut entry, seen).await?;
+    let saver = Saver {
+        user_id: user.id,
+        kind: VersionKind::Saved,
+    };
+    Fields::<M>::save(input, &mut entry, seen, Some(&saver)).await?;
 
     Ok(redirect!(edit::<M>, &entry).with("status", M::UPDATED_MESSAGE))
 }

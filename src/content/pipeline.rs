@@ -7,16 +7,17 @@ use super::ContentType;
 use super::field::{Assignment, Decoding, LinkedWrite};
 use super::fields_list::Fields;
 use super::held;
+use super::versions::{self, Saver};
 
 impl<M: ContentType> Fields<M> {
-    /// Validates `input` and inserts it as a new entry.
+    /// Validates `input` and inserts it as a new entry, keeping a version of it for `saver`.
     ///
     /// # Errors
     ///
     /// Returns the field errors as a validation failure, also when another save takes a unique
     /// value first, or the error of a failed write.
-    pub async fn store(input: Map<String, Value>) -> laravel::Result<M> {
-        let written = Self::validate(input.clone(), None).await?.create().await;
+    pub async fn store(input: Map<String, Value>, saver: Option<&Saver>) -> laravel::Result<M> {
+        let written = Self::validate(input.clone(), None).await?.create(saver).await;
         match written {
             Err(error) if db::is_unique_violation(&error) => Err(Self::lost_race(input, None, error).await),
             written => written,
@@ -24,15 +25,20 @@ impl<M: ContentType> Fields<M> {
     }
 
     /// Validates `input` and writes it over `entry`, which the editor's form loaded when it was
-    /// last changed at `seen`.
+    /// last changed at `seen`, keeping a version of it for `saver`.
     ///
     /// # Errors
     ///
     /// As [`store`](Self::store), and a validation failure on `updated_at` when the entry has
     /// changed since `seen`.
-    pub async fn save(input: Map<String, Value>, entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
+    pub async fn save(
+        input: Map<String, Value>,
+        entry: &mut M,
+        seen: Timestamp,
+        saver: Option<&Saver>,
+    ) -> laravel::Result<()> {
         let decoded = Self::validate(input.clone(), Some(entry)).await?;
-        match decoded.update(entry, seen).await {
+        match decoded.update(entry, seen, saver).await {
             Err(error) if db::is_unique_violation(&error) => {
                 // `entry` may hold the refused values, which would pass as already its own.
                 let stored = M::query().find_or_fail(*M::META.key.get(entry)).await?;
@@ -149,32 +155,36 @@ pub struct Decoded<M: ContentType> {
 }
 
 impl<M: ContentType> Decoded<M> {
-    /// Inserts the row, then saves the linked fields.
+    /// Inserts the row, then saves the linked fields and keeps a version for `saver`.
     ///
     /// # Errors
     ///
-    /// Fails when the insert or a linked field's save fails. With linked fields, nothing is kept.
-    pub async fn create(self) -> laravel::Result<M> {
+    /// Fails when the insert or a linked field's save fails. With linked fields or a
+    /// version, nothing is kept.
+    pub async fn create(self, saver: Option<&Saver>) -> laravel::Result<M> {
         let Self { assignments, links } = self;
         let builder = assignments
             .into_iter()
             .fold(laravel::model::CreateBuilder::new(), |builder, assignment| {
                 assignment.create(builder)
             });
-        if links.is_empty() {
+        if links.is_empty() && saver.is_none() {
             return builder.await;
         }
 
         db::transaction(async |_| {
             let entry = builder.await?;
             save_links(&links, &entry).await?;
+            if let Some(saver) = saver {
+                versions::record(&entry, saver).await?;
+            }
             Ok(entry)
         })
         .await
     }
 
     /// Updates `entry`'s row, then saves the linked fields, unless the row or its held copy changed
-    /// after `seen`. What it writes replaces the held copy.
+    /// after `seen`. What it writes replaces the held copy, and is kept as a version for `saver`.
     ///
     /// The row stays locked from that check until the write, so two saves from the same copy
     /// can't both pass it. `updated_at` moves when a column or a linked value changed, and stays
@@ -184,7 +194,7 @@ impl<M: ContentType> Decoded<M> {
     ///
     /// Fails when the row or its held copy changed after `seen`, or when the update or a linked field's save
     /// fails. The row then keeps its old values, though `entry` may hold the new ones in memory.
-    pub async fn update(self, entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
+    pub async fn update(self, entry: &mut M, seen: Timestamp, saver: Option<&Saver>) -> laravel::Result<()> {
         let Self { assignments, links } = self;
 
         db::transaction(async |_| {
@@ -215,6 +225,9 @@ impl<M: ContentType> Decoded<M> {
             }
             if let Some(held) = held {
                 held.delete().await?;
+            }
+            if let Some(saver) = saver {
+                versions::record(&*entry, saver).await?;
             }
             Ok(())
         })

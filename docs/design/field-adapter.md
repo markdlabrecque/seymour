@@ -29,7 +29,6 @@ A second type such as Page would copy every row of that table. The owner has dec
 ### Non-goals (for now)
 
 - Editors creating types or fields at runtime.
-- Revisions and edit history. The owner has ruled them out for now (Section 9, decision 6).
 - Translations, media upload, and repeaters (a list of grouped inputs) other than the rows of an image and text that Phases 11 and 12 build. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
 - Per-field rich-text profiles. Every rich-text field uses the one allowed set that `RichText` defines (decision 4).
 - A proc macro that declares a model and its fields together (decision 5).
@@ -337,7 +336,7 @@ The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> larave
 
 The form holds the version it was filled from, not the latest prop: a refused save brings newer props with it. A save in the same window takes the new version. Publishing and unpublishing move `updated_at` but load nothing into the form, so the window takes that version only if the stored values are still the ones it was filled from (`version.ts`). A browser copy of unsaved writing keeps its version, so restoring an old one is refused too.
 
-**Held edits.** A live entry can hold one edited copy of its form, in `held_edits`, that visitors don't see. It is not a history: saving again replaces it. `/admin/{type}/{id}/held-edit` takes the form and `updated_at` as an update does: `PUT` keeps the values after the same validation, `POST` publishes the sent values, and `DELETE` discards the copy. Drafts and scheduled entries refuse all three. Keeping writes only the `held_edits` row, so a typed tag is created on publish.
+**Held edits.** A live entry can hold one edited copy of its form, in `held_edits`, that visitors don't see. It is not the history (below): saving again replaces it. `/admin/{type}/{id}/held-edit` takes the form and `updated_at` as an update does: `PUT` keeps the values after the same validation, `POST` publishes the sent values, and `DELETE` discards the copy. Drafts and scheduled entries refuse all three. Keeping writes only the `held_edits` row, so a typed tag is created on publish.
 
 The version that every write compares is then the newer of the entry's and the copy's `updated_at` (`content::version`), and any save of the entry removes the copy, in the same transaction. The edit page sends that version as `entry.updatedAt`. It opens on the held copy, laid over the entry's values by `Fields::overlay`, with a `held` flag and a `leftOut` list. The page says the form shows edits that are not live yet, and names anything left out.
 
@@ -345,7 +344,11 @@ The version that every write compares is then the newer of the entry's and the c
 
 Unpublishing saves the copy into the draft first, so it can be refused by a field rule, such as a tag name taken since. The publication controls then say so plainly: the held edits no longer pass a check, with the rule's message, and the editor can fix them and publish or save, or discard them, before trying again. `Fields::with_held` lays the copy over the form's values. Each field's `prune` leaves out media, tags and related entries deleted since, and `with_held` names them.
 
-Decision 6 stands: there is still no history. An entry has at most one held copy, and each save replaces it.
+An entry has at most one held copy, and each save replaces it. The history keeps every held save as well.
+
+**History.** Every save of an article or page keeps a version in `entry_versions` (decision 6), so nothing written is lost. A row has the entry's type and key, the signed-in user (their current name is what will be shown), a `kind`, the form's `values` as `jsonb`, and `created_at`. The values are what the edit form shows right after that save, from `Fields::with_held`: every field, tags, images and rows, and for a held save the held values. A tag is kept with its name, and with its ID when it has one; a tag typed into a held save has none yet. The values name media, tags and entries without foreign keys, so a version stays intact when they are deleted.
+
+Creating an entry, saving a draft or scheduled entry, and unpublishing an entry whose held edits go into the draft each add a `saved` version. Saving a live entry adds a `held` one. Publish changes, and publishing a draft or scheduled entry immediately, add a `published` one. Nothing else adds a version: publishing an entry that is already live (a stale tab), discarding held edits, scheduling, cancelling a schedule, unpublishing with no held edits, menu order, deleting an image, tag saves and previews. A save that changes nothing still adds one, and nothing is pruned. `content::versions::record` writes the version in the save's own transaction, so a refused or failed save keeps none; a preview's rolled-back save passes no saver. Only types with `ContentType::KEEPS_VERSIONS` keep a history, so tags have none. Entries that existed before have no history until their next save or immediate publish. If entries ever become deletable, their history goes with them. Showing the history (#149) and restoring a version (#139) come later.
 
 **Lost races.** A `unique` or `only_one` rule checks before the write, so another save can take the value in between and the unique index refuses the write. `Fields::store` and `Fields::save` then validate again, now that the other save has committed, and answer with the usual field message instead of a server error.
 
@@ -585,11 +588,11 @@ The writing-tests rules mean a new end-to-end test is only worth it for the edit
 | 3 | Admin URLs | Per type: `/admin/articles`, `/admin/pages` | 4.6 |
 | 4 | Rich-text profiles | One shared allowed set, with no per-field narrowing | 4.4, Section 8 (J) |
 | 5 | Field names in both the `#[model]` struct and `fields()` | Accepted, with no proc macro | 4.3, Section 8 (B, C) |
-| 6 | Revisions and edit history | Not on the roadmap for now | Non-goals |
+| 6 | Revisions and edit history | Every save of an article or page keeps a version in one shared `entry_versions` table. Showing (#149) and restoring (#139) come later. | 4.6 (History) |
 | 7 | Where does a tag live? | A separate Tags list: a `tags` table with its own admin screen at `/admin/tags` and an `article_tag` join table. Renaming a tag once changes it on every article. Typed words in a `jsonb` list were the smaller alternative and were not chosen. | 4.4, Section 5, Phase 10 |
 | 8 | What do the first repeating rows hold? | An image and plain text, on pages, and then on articles. Each row is in a table of its own, so deleting media clears the image from it. A configurable repeater was not chosen. | 4.4, Section 5, Phases 11 and 12 |
 
-No questions are open. If decision 6 changes, it should be revisited before Reference and Media land, because revisions would add a table per type or a shared snapshot table.
+No questions are open. Decision 6 changed after Reference and Media landed: versions share one snapshot table, `entry_versions`, rather than a table per type.
 
 ## 10. Phased build plan
 

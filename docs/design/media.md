@@ -12,7 +12,7 @@ Articles and pages have no images. An editor needs to pick an existing image or 
 
 Media is a library. One media file can be used by several entries, and no single entry owns it.
 
-Non-goals for this design: video and documents, cropping by editors, browser-to-storage direct uploads (section 5), and revisions of a media file. A new file is a new media row. That matches decision 6 in section 9 of field-adapter.md, which keeps revisions off the roadmap.
+Non-goals for this design: video and documents, cropping by editors, browser-to-storage direct uploads (section 5), and revisions of a media file. A new file is a new media row. Entries keep a history of their saves (decision 6 in section 9 of field-adapter.md), but a version names a media row by ID and keeps no copy of the file.
 
 ## 2. Owner decisions
 

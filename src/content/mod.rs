@@ -11,6 +11,7 @@ mod pipeline;
 mod publication;
 mod schema;
 pub mod search;
+pub mod versions;
 
 use laravel::db::{Builder, Condition};
 use laravel::model::{Column, Model};
@@ -25,6 +26,7 @@ pub use self::held::{Overlay, version};
 pub use self::pipeline::Decoded;
 pub use self::publication::{Publication, Publishable, State, Status};
 pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
+pub use self::versions::Saver;
 
 /// A model that editors manage through its [`fields`](Self::fields).
 ///
@@ -56,6 +58,9 @@ pub trait ContentType: Model<Key = u64> + RouteModel + RouteParam + Serialize {
     /// Whether the admin search also reads the entry's text, which takes the `search` column and
     /// an arm in each function of the `add_text_search` migration.
     const SEARCHES_TEXT: bool = false;
+
+    /// Whether each save keeps a version of the edit form, in `entry_versions`.
+    const KEEPS_VERSIONS: bool = false;
 
     /// Every entry, in the order the admin index lists them. The order is total, so that no entry
     /// repeats or goes missing between pages.

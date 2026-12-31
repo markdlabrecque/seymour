@@ -4,7 +4,7 @@ use laravel::time::Timestamp;
 use serde_json::Value;
 
 /// The one copy of a live entry's form that is waiting to be published. Saving it again replaces
-/// it, so it is not a history.
+/// it; [`EntryVersion`](super::EntryVersion) keeps each save.
 #[model]
 pub struct HeldEdit {
     pub id: u64,

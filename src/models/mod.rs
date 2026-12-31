@@ -1,5 +1,6 @@
 mod article;
 mod article_image_text;
+mod entry_version;
 mod held_edit;
 mod media;
 mod page;
@@ -11,6 +12,7 @@ mod user;
 pub use crate::content::Status;
 pub use article::{Article, ArticleFactory};
 pub use article_image_text::ArticleImageText;
+pub use entry_version::{EntryVersion, VersionKind};
 pub use held_edit::HeldEdit;
 pub use media::{Media, MediaFactory};
 pub use page::{Page, PageFactory};

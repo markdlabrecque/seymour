@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 
 use super::ContentType;
 use super::fields_list::Fields;
-use crate::models::HeldEdit;
+use super::versions::{self, Saver};
+use crate::models::{HeldEdit, VersionKind};
 
 /// What a form opened on `entry` now is a copy of: the last change to the entry or to its held
 /// copy. Every write to either names it, so an older form is refused.
@@ -48,7 +49,8 @@ pub struct Overlay {
 
 impl<M: ContentType> Fields<M> {
     /// Validates `input` as [`save`](Self::save) does, then holds it for `entry` in place of any
-    /// earlier copy. The entry and everything that hangs off it stay as they are.
+    /// earlier copy, and keeps a version of the form for `user_id`. The entry and everything that hangs
+    /// off it stay as they are.
     ///
     /// # Errors
     ///
@@ -88,6 +90,14 @@ impl<M: ContentType> Fields<M> {
                     .await?;
                 }
             }
+            versions::record(
+                &*entry,
+                &Saver {
+                    user_id,
+                    kind: VersionKind::Held,
+                },
+            )
+            .await?;
             Ok(())
         })
         .await
