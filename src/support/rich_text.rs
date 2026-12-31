@@ -193,6 +193,17 @@ impl RichText {
         content.iter().all(Block::is_blank)
     }
 
+    /// The document without the empty blocks at its end, such as the paragraph an editor adds.
+    #[must_use]
+    pub fn without_trailing_blanks(mut self) -> Self {
+        let Self::Doc { content } = &mut self;
+        while content.last().is_some_and(Block::is_blank) {
+            content.pop();
+        }
+
+        self
+    }
+
     /// The first words of the text on one line, at most `max_chars` characters long. It ends at a
     /// word, unless the first word alone is longer than that.
     #[must_use]

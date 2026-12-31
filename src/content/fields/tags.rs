@@ -112,6 +112,64 @@ impl LinkedField<Article> for Tags {
         Ok(Box::new(TagLinks { tags }))
     }
 
+    /// Each tag publishing would link, once, with whether visitors see it. A typed name with no tag
+    /// is shown as the new, published tag publishing would create; nothing is created here.
+    async fn shown(&self, value: Value) -> laravel::Result<Value> {
+        let Ok(tags) = serde_json::from_value::<Vec<Submitted>>(value.clone()) else {
+            return Ok(value);
+        };
+        if tags.is_empty() {
+            return Ok(Value::Null);
+        }
+        let ids: Vec<u64> = tags
+            .iter()
+            .filter_map(|tag| match tag {
+                Submitted::Stored(tag) => Some(tag.id),
+                Submitted::Typed(_) => None,
+            })
+            .collect();
+        let lowered: Vec<String> = tags.iter().map(|tag| tag.name().to_lowercase()).collect();
+        let published = Status::Published;
+        let mut by_id = HashMap::new();
+        if !ids.is_empty() {
+            let rows =
+                db::query!("SELECT id, name, status = {published} AS published FROM tags WHERE id IN ({...ids})")
+                    .select()
+                    .await?;
+            for row in rows {
+                by_id.insert(row.try_get::<u64>("id")?, shown_tag(&row)?);
+            }
+        }
+        let mut by_name = HashMap::new();
+        let rows = db::query!(
+            "SELECT id, lower(name) AS key, name, status = {published} AS published FROM tags \
+             WHERE lower(name) IN ({...lowered})"
+        )
+        .select()
+        .await?;
+        for row in rows {
+            by_name.insert(row.try_get::<String>("key")?, shown_tag(&row)?);
+        }
+
+        let mut seen = HashSet::new();
+        let mut shown = Vec::new();
+        for tag in &tags {
+            let stored = match tag {
+                Submitted::Stored(stored) => by_id.get(&stored.id),
+                Submitted::Typed(_) => None,
+            };
+            let found = stored.or_else(|| by_name.get(&tag.name().to_lowercase()));
+            let (key, entry) = match found {
+                Some((id, entry)) => (Some(*id), entry.clone()),
+                None => (None, json!({ "name": tag.name(), "published": true })),
+            };
+            if key.is_none_or(|id| seen.insert(id)) {
+                shown.push(entry);
+            }
+        }
+        Ok(Value::Array(shown))
+    }
+
     /// A typed name isn't gone: publishing creates it.
     async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
         let tags: Vec<Submitted> = serde_json::from_value(value.clone())?;
@@ -364,6 +422,12 @@ async fn tags_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::R
     }
 
     Ok(tags)
+}
+
+/// A tag's id, and its name and whether visitors see it, as [`LinkedField::shown`] lists it.
+fn shown_tag(row: &db::Row) -> laravel::Result<(u64, Value)> {
+    let (name, published): (String, bool) = (row.try_get("name")?, row.try_get("published")?);
+    Ok((row.try_get("id")?, json!({ "name": name, "published": published })))
 }
 
 fn stored_tag(row: &db::Row) -> laravel::Result<StoredTag> {

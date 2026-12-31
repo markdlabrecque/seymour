@@ -91,6 +91,14 @@ impl<M: ContentType, V: RichTextColumn> Field<M> for RichTextField<M, V> {
         vec![Rule::custom(KnownMedia)]
     }
 
+    /// The public HTML, with its images, or nothing for a blank document.
+    async fn shown(&self, value: Value) -> laravel::Result<Value> {
+        match serde_json::from_value::<RichText>(value) {
+            Ok(body) if !body.is_blank() => Ok(Value::String(public_body_html(&body.without_trailing_blanks()).await?)),
+            _ => Ok(Value::Null),
+        }
+    }
+
     async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
         let body: V = serde_json::from_value(value.clone())?;
         let deleted = deleted_media(body.media_ids()).await?;

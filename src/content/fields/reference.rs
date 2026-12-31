@@ -5,9 +5,9 @@ use laravel::db::col;
 use laravel::model::{Column, Model};
 use laravel::validation::{DatabaseRules, Rule};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::content::{ContentType, Field, FieldConfig, FieldError, Publishable};
+use crate::content::{ContentType, Field, FieldConfig, FieldError, Publishable, State};
 
 /// A content type that a [`Reference`] can point at.
 pub trait Referenceable: ContentType + Model<Key = u64> {}
@@ -113,6 +113,23 @@ where
 
     fn decode(&self, value: Value) -> Result<Option<u64>, FieldError> {
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
+    }
+
+    /// The target's title, and whether it is published.
+    async fn shown(&self, value: Value) -> laravel::Result<Value> {
+        let Some(id) = value.as_u64() else {
+            return Ok(Value::Null);
+        };
+        let target = <T as ContentType>::query()
+            .filter(col(T::META.key.name()).eq(id))
+            .first()
+            .await?;
+        Ok(target.map_or(Value::Null, |target| {
+            let published = target
+                .publication()
+                .is_none_or(|publication| publication.status == State::Published);
+            json!({ "title": target.title(), "published": published })
+        }))
     }
 
     async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {

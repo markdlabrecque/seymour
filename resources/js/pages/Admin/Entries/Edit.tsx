@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import EntryForm, { useEntryForm } from '@/components/admin/EntryForm';
 import PublicationControls from '@/components/admin/PublicationControls';
 import StatusBadge from '@/components/admin/StatusBadge';
@@ -52,7 +53,10 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
                 <p className="mt-4 rounded-2xl border border-info/30 bg-info-soft px-4 py-3 text-sm text-info">
                     This form shows edits that are not live yet. Visitors see the published version until you press
                     Publish changes.
-                    {notice.leftOut.length > 0 && ` Left out, as it was deleted: ${notice.leftOut.join(', ')}.`}
+                    {notice.leftOut.length > 0 && ` Left out, as it was deleted: ${notice.leftOut.join(', ')}.`}{' '}
+                    <Link href={`${url}/held-edit`} className="font-medium underline underline-offset-4">
+                        Compare with live
+                    </Link>
                 </p>
             )}
             <div className="mt-6">

@@ -22,7 +22,7 @@ use serde::Serialize;
 
 pub use self::field::{AnyField, Assignment, BoxFuture, Decoding, Field, FieldError, LinkedField, LinkedWrite};
 pub use self::fields_list::Fields;
-pub use self::held::{Overlay, version};
+pub use self::held::{Change, Changes, Overlay, version};
 pub use self::pipeline::Decoded;
 pub use self::publication::{Publication, Publishable, State, Status};
 pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};

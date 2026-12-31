@@ -1,14 +1,17 @@
-//! A live entry's held edits: keep the sent values, publish the sent values, or discard the copy.
+//! A live entry's held edits: see what they change, keep the sent values, publish the sent values,
+//! or discard the copy.
 
 use laravel::auth::Authenticated;
+use laravel::head::Head;
+use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::routing::Bound;
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use super::entries;
-use crate::content::{Fields, Publishable, Saver};
+use super::{edit_url, entries};
+use crate::content::{ContentTypeProps, Fields, Publishable, Saver};
 use crate::models::{User, VersionKind};
 
 /// What a save of a live entry answers: it is held, not published.
@@ -19,9 +22,34 @@ pub(super) const HELD_MESSAGE: &str = "Changes saved. Visitors see them once you
 pub fn routes<M: Publishable>(route: &mut Router) {
     let member = format!("/{}/{{{}}}/held-edit", M::ADMIN_PATH, M::PARAMETER);
 
+    let label = M::LABEL.to_lowercase();
+
+    route
+        .get(&member, show::<M>)
+        .with_head(Head::new().title(format!("Changes to {label}")));
     route.put(&member, update::<M>);
     route.post(&member, store::<M>);
     route.delete(&member, destroy::<M>);
+}
+
+/// What publishing the held copy would change. An entry without one goes to its edit page.
+pub async fn show<M: Publishable>(Bound(entry): Bound<M>) -> laravel::Result<Response> {
+    let changes = match Fields::<M>::changes(&entry).await? {
+        Some(changes) if entry.is_published() => changes,
+        _ => return Ok(redirect!(entries::edit::<M>, &entry).into_response()),
+    };
+
+    Ok(inertia::render(
+        "Admin/Entries/Changes",
+        props! {
+            contentType => ContentTypeProps::of::<M>(),
+            entry => json!({ "id": M::META.key.get(&entry), "title": entry.title() }),
+            editUrl => edit_url(&entry),
+            changes => changes.changes,
+            leftOut => changes.gone,
+        },
+    )
+    .into_response())
 }
 
 /// Holds the sent values without showing them to visitors.
