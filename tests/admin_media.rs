@@ -16,6 +16,7 @@ use laravel::stream::TryStreamExt;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use tokio::sync::Mutex;
 
 /// A 64x36 photograph.
 const SKY: &str = "tests/fixtures/sky.png";
@@ -39,6 +40,10 @@ const IPHONE_LANDSCAPE: &str = "tests/fixtures/iphone-landscape.heic";
 const HEIC_OF_48_MEGAPIXELS: &str = "tests/fixtures/blank-8064x6048.heic";
 /// Just over 50 million pixels.
 const HEIC_OVER_THE_PIXEL_LIMIT: &str = "tests/fixtures/blank-10000x5001.heic";
+
+/// Conversions take turns (`src/support/heic.rs`), and a request's time limit runs while it waits for
+/// one. Each test that converts holds this, so that its requests never wait on another test's.
+static CONVERTING: Mutex<()> = Mutex::const_new(());
 
 /// What an upload that isn't a JPEG, PNG, GIF, WebP, BMP or HEIC image is told.
 const NOT_AN_IMAGE: &str = "The file must be a JPEG, PNG, GIF, WebP, BMP or HEIC image.";
@@ -686,6 +691,7 @@ fn assert_colour(picture: &image::RgbImage, (x, y): (u32, u32), colour: [u8; 3])
 /// those libheif and `ImageMagick`'s colour management give for the same file.
 #[laravel::test]
 async fn an_iphone_photograph_is_kept_as_an_upright_jpeg_in_srgb(app: Application) -> laravel::Result<()> {
+    let _turn = CONVERTING.lock().await;
     let disk = storage::fake("public")?;
     for (fixture, size, points) in [
         (
@@ -728,6 +734,7 @@ async fn an_iphone_photograph_is_kept_as_an_upright_jpeg_in_srgb(app: Applicatio
 /// an orientation tag, which would turn the upright picture again.
 #[laravel::test]
 async fn a_converted_photograph_carries_nothing_but_its_picture(app: Application) -> laravel::Result<()> {
+    let _turn = CONVERTING.lock().await;
     let disk = storage::fake("public")?;
     let original = fs::read(IPHONE_PORTRAIT)?;
     assert!(contains(&original, "Exif\0\0") && contains(&original, "iPhone 11 Pro"));
@@ -743,6 +750,7 @@ async fn a_converted_photograph_carries_nothing_but_its_picture(app: Application
 /// Issue #99: a 48 megapixel photograph is accepted, and stored at most 4096 pixels on its longer side.
 #[laravel::test]
 async fn a_heic_of_48_megapixels_is_scaled_down_and_one_over_50_is_refused(app: Application) -> laravel::Result<()> {
+    let _turn = CONVERTING.lock().await;
     let disk = storage::fake("public")?;
 
     upload(&app, Attachment::from_path(HEIC_OVER_THE_PIXEL_LIMIT), &[])
@@ -759,6 +767,7 @@ async fn a_heic_of_48_megapixels_is_scaled_down_and_one_over_50_is_refused(app: 
 /// Issue #99: a damaged, unsupported or multi-picture file gets a message, and the next upload works.
 #[laravel::test]
 async fn a_heic_that_cannot_be_kept_as_one_picture_is_refused_with_a_message(app: Application) -> laravel::Result<()> {
+    let _turn = CONVERTING.lock().await;
     let disk = storage::fake("public")?;
     let photograph = fs::read(IPHONE_PORTRAIT)?;
     let cut = |length: usize| Attachment::from_data(photograph[..length].to_vec(), "IMG_0001.HEIC");
@@ -788,6 +797,7 @@ async fn a_heic_that_cannot_be_kept_as_one_picture_is_refused_with_a_message(app
 /// becomes white, and 10 bits per colour become 8.
 #[laravel::test]
 async fn transparent_and_10_bit_heif_pictures_are_kept_as_jpeg(app: Application) -> laravel::Result<()> {
+    let _turn = CONVERTING.lock().await;
     let disk = storage::fake("public")?;
 
     let (_, stored) = kept(&app, &disk, "tests/fixtures/half-transparent.heic").await?;
