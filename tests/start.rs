@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use support::{CHECKOUT, database_container, database_name, database_url, drop_database, psql};
 
-const NODE: &str = "26.14.0";
+const NODE: &str = "26.15.1";
 const DAY: Duration = Duration::from_hours(24);
 
 /// A checkout and database of one test's own, removed when it ends.
@@ -410,7 +410,7 @@ fn each_thing_missing_gets_one_plain_message() -> laravel::Result<()> {
     site.stand_in("node", "echo v24.1.0")?;
     assert_eq!(
         site.refused()?,
-        "error: Seymour needs Node 26.14.0, and this is Node 24.1.0\n"
+        "error: Seymour needs Node 26.15.1, and this is Node 24.1.0\n"
     );
 
     fs::remove_file(site.dir.join(".env"))?;
