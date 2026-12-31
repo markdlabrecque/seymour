@@ -677,11 +677,11 @@ async fn a_failed_link_save_leaves_the_article_unchanged(_app: Application) -> l
 
     let saved = Fields::<Failing>::validate(submitted.clone(), Some(&entry)).await?;
     let opened = article.updated_at;
-    assert!(saved.update(&mut entry, opened).await.is_err());
+    assert!(saved.update(&mut entry, opened, None).await.is_err());
     assert_eq!(Article::find_or_fail(article.id).await?.title, "Before");
 
     let created = Fields::<Failing>::validate(submitted, None).await?;
-    assert!(created.create().await.is_err());
+    assert!(created.create(None).await.is_err());
     assert_eq!(Article::query().count().await?, 1, "the failed create left no row");
     Ok(())
 }

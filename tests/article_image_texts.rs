@@ -186,7 +186,7 @@ async fn media_deleted_between_a_saves_check_and_its_write_refuses_the_save(app:
         .assert_redirect();
 
     let opened = article.updated_at;
-    assert!(checked.update(&mut article, opened).await.is_err());
+    assert!(checked.update(&mut article, opened, None).await.is_err());
 
     assert_eq!(Article::find_or_fail(article.id).await?.title, "Before");
     assert_eq!(stored(&article).await?, [row(0, None, Some("old words"))]);

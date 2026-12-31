@@ -1,3 +1,4 @@
+use laravel::auth::Authenticated;
 use laravel::db;
 use laravel::model::UpdateBuilder;
 use laravel::prelude::*;
@@ -6,7 +7,8 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 
 use super::entries;
-use crate::content::{self, ContentType, Fields, Publishable, Status};
+use crate::content::{self, ContentType, Fields, Publishable, Saver, Status, versions};
+use crate::models::{User, VersionKind};
 
 /// Registers a publishable content type's publication routes under `/{M::ADMIN_PATH}`.
 #[track_caller]
@@ -26,6 +28,7 @@ pub struct PublicationInput {
 
 pub async fn store<M: Publishable>(
     Bound(mut entry): Bound<M>,
+    Authenticated(user): Authenticated<User>,
     Valid(input): Valid<PublicationInput>,
 ) -> laravel::Result<Redirect> {
     let label = M::LABEL;
@@ -42,14 +45,30 @@ pub async fn store<M: Publishable>(
         }
     }
 
-    let first_time = !entry.was_published();
-    let mut update = UpdateBuilder::new(&mut entry).set(M::status_column(), Status::Published);
-
-    if first_time {
-        let published_at = input.publish_at.unwrap_or_else(|| laravel::now().timestamp());
-        update = update.set(M::published_at_column(), Some(published_at));
-    }
-    update.await?;
+    db::transaction(async |_| {
+        entry = <M as ContentType>::query()
+            .lock_for_update()
+            .find_or_fail(*M::META.key.get(&entry))
+            .await?;
+        // Publishing a live entry again, as a stale tab can, puts nothing new live.
+        let goes_live = input.publish_at.is_none() && !entry.is_published();
+        let first_time = !entry.was_published();
+        let mut update = UpdateBuilder::new(&mut entry).set(M::status_column(), Status::Published);
+        if first_time {
+            let published_at = input.publish_at.unwrap_or_else(|| laravel::now().timestamp());
+            update = update.set(M::published_at_column(), Some(published_at));
+        }
+        update.await?;
+        if goes_live {
+            let saver = Saver {
+                user_id: user.id,
+                kind: VersionKind::Published,
+            };
+            versions::record(&entry, &saver).await?;
+        }
+        Ok(())
+    })
+    .await?;
 
     let done = if input.publish_at.is_some() {
         "scheduled"
@@ -62,7 +81,10 @@ pub async fn store<M: Publishable>(
 
 /// Unpublishes a live entry, or cancels the schedule of one that isn't live yet. Held edits go into
 /// the draft, so nothing an editor wrote is left waiting on an entry that can't publish it.
-pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>) -> laravel::Result<Redirect> {
+pub async fn destroy<M: Publishable>(
+    Bound(mut entry): Bound<M>,
+    Authenticated(user): Authenticated<User>,
+) -> laravel::Result<Redirect> {
     let (never_live, gone) = db::transaction(async |_| {
         // Locked first, so that no edit can be held between reading the copy and saving it.
         entry = <M as ContentType>::query()
@@ -72,7 +94,11 @@ pub async fn destroy<M: Publishable>(Bound(mut entry): Bound<M>) -> laravel::Res
         let overlay = Fields::<M>::with_held(&entry).await?;
         if overlay.held.is_some() {
             let seen = content::version(&entry).await?;
-            Fields::<M>::save(overlay.values, &mut entry, seen).await?;
+            let saver = Saver {
+                user_id: user.id,
+                kind: VersionKind::Saved,
+            };
+            Fields::<M>::save(overlay.values, &mut entry, seen, Some(&saver)).await?;
         }
 
         let never_live = entry.goes_live_later();

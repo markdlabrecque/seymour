@@ -8,8 +8,8 @@ use laravel::validation::invalid;
 use serde_json::{Map, Value};
 
 use super::entries;
-use crate::content::{Fields, Publishable};
-use crate::models::User;
+use crate::content::{Fields, Publishable, Saver};
+use crate::models::{User, VersionKind};
 
 /// What a save of a live entry answers: it is held, not published.
 pub(super) const HELD_MESSAGE: &str = "Changes saved. Visitors see them once you press Publish changes.";
@@ -38,10 +38,18 @@ pub async fn update<M: Publishable>(
 }
 
 /// Publishes the sent values, which replaces any held copy.
-pub async fn store<M: Publishable>(Bound(mut entry): Bound<M>, request: Request) -> laravel::Result<Redirect> {
+pub async fn store<M: Publishable>(
+    Bound(mut entry): Bound<M>,
+    Authenticated(user): Authenticated<User>,
+    request: Request,
+) -> laravel::Result<Redirect> {
     live(&entry)?;
     let (input, seen) = entries::form(&request)?;
-    Fields::<M>::save(input, &mut entry, seen).await?;
+    let saver = Saver {
+        user_id: user.id,
+        kind: VersionKind::Published,
+    };
+    Fields::<M>::save(input, &mut entry, seen, Some(&saver)).await?;
 
     Ok(redirect!(entries::edit::<M>, &entry).with("status", "Changes published."))
 }
