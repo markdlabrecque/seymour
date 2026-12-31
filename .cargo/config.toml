@@ -1,4 +1,7 @@
 include = [{ path = "config.local.toml", optional = true }]
 
+# Each worktree keeps its own build directory. A build-dir shared between checkouts lets
+# Cargo treat another checkout's newer artifact as fresh, so a build can run code that is
+# not in this checkout.
 [build]
-build-dir = "{cargo-cache-home}/build/laravel-rust"
+build-dir = "{workspace-root}/target"

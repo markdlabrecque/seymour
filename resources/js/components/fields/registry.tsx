@@ -1,8 +1,14 @@
 import { createElement, type ComponentType } from 'react';
 
+import BooleanWidget from './BooleanWidget';
+import DateWidget from './DateWidget';
+import ImageTextWidget from './ImageTextWidget';
+import MediaWidget from './MediaWidget';
+import ReferenceWidget from './ReferenceWidget';
 import RichTextWidget from './RichTextWidget';
 import type { FieldSchema } from './schema';
 import SlugWidget from './SlugWidget';
+import TagsWidget from './TagsWidget';
 import TextWidget from './TextWidget';
 import type { FieldKind, SchemaOf, WidgetProps } from './types';
 import UnknownWidget from './UnknownWidget';
@@ -12,6 +18,12 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
     text: TextWidget,
     slug: SlugWidget,
     richText: RichTextWidget,
+    boolean: BooleanWidget,
+    date: DateWidget,
+    reference: ReferenceWidget,
+    media: MediaWidget,
+    imageText: ImageTextWidget,
+    tags: TagsWidget,
 };
 
 type Rest = Omit<WidgetProps, 'schema'>;

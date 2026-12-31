@@ -1,8 +1,11 @@
 import '@inertiajs/core';
 
 export interface SharedUser {
+    id: number;
     name: string;
     email: string;
+    /** The editor's colour combination, by name; null is the default. */
+    accent: string | null;
 }
 
 export interface AdminNavLink {
@@ -10,14 +13,35 @@ export interface AdminNavLink {
     href: string;
 }
 
+export interface SiteNavLink {
+    label: string;
+    href: string;
+}
+
+/** When `scripts/backup` last finished; `madeAt` is its UTC time, null when there is none or it could not be checked. */
+export interface BackupStatus {
+    state: 'recent' | 'old' | 'none' | 'unknown';
+    madeAt: string | null;
+}
+
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
             name: string;
+            /** The site's IANA time zone (`SITE_TIMEZONE`), so server and browser show a moment on the same day. */
+            timeZone: string;
             status: string | null;
             auth: { user: SharedUser | null };
-            /** One link per content type, for signed-in editors. */
+            /** One link per content type, then the media library, for signed-in editors. */
             adminNav: AdminNavLink[] | null;
+            /** Pages for the public header; absent on admin pages, null on a missed address. */
+            siteNav?: SiteNavLink[] | null;
+            /** Present only on an editor's preview of a public page. */
+            preview?: { editUrl: string; held?: boolean };
+            /** The shown entry's edit form, only for signed-in editors on a public article or page. */
+            editUrl?: string;
+            /** The newest finished backup, only on admin pages for signed-in editors. */
+            backup?: BackupStatus;
         };
     }
 }

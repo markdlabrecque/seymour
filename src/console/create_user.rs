@@ -3,6 +3,7 @@ use laravel::hash::Password;
 use laravel::model::create;
 use laravel::validation::{Validate, ValidationError};
 
+use super::print_errors;
 use crate::models::User;
 
 #[derive(Validate)]
@@ -44,12 +45,8 @@ async fn create_user(
 
     match user.validate().await {
         Ok(()) => {}
-        Err(ValidationError::Invalid(errors)) => {
-            for (_, messages) in errors.errors() {
-                for message in messages {
-                    console.error(message);
-                }
-            }
+        Err(ValidationError::Invalid(invalid)) => {
+            print_errors(console, &invalid);
             return Ok(1);
         }
         Err(ValidationError::Failed(error)) => return Err(error),

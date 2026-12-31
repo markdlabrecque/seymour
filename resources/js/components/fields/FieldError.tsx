@@ -6,7 +6,7 @@ export default function FieldError({ name, error }: { name: string; error: strin
     if (!error) return null;
 
     return (
-        <p id={errorId(name)} className="mt-1 text-sm text-red-700">
+        <p id={errorId(name)} className="mt-1 text-sm text-danger">
             {error}
         </p>
     );

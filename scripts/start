@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Runs the site for daily use: database, backup, migrations, build, server and queue worker.
+# See "Running Seymour" in README.md.
+set -euo pipefail
+
+# shellcheck source=lib/backup.sh
+source "$(dirname "$0")/lib/backup.sh"
+# The library makes everything private, which would follow the server into the files it writes.
+umask "$APP_UMASK"
+
+[[ $# -eq 0 ]] || die "usage: scripts/start"
+cd "$ROOT"
+
+# Also how often, in seconds, a running site looks for a day-old backup.
+BACKUP_LOOK=10
+BACKUP_RETRY=3600
+# A second Ctrl+C ends the wait sooner.
+STOP_WAIT=90
+BIN=${CARGO_TARGET_DIR:-$ROOT/target}/release/seymour
+STAMP=public/build/.seymour-start
+
+listening() {
+    (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null
+}
+
+check_setup() {
+    local tool wanted found
+    [[ -f .env ]] || die ".env is missing; see \"Running Seymour\" in README.md"
+    [[ $(setting APP_KEY) ]] || die "APP_KEY is empty in .env; run: cargo run -- key:generate"
+    for tool in docker cargo node npm; do
+        command -v "$tool" >/dev/null || die "$tool is not installed; see README.md"
+    done
+    wanted=$(sed -n '/"devEngines"/,$ s/.*"version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)
+    found=$(node --version)
+    [[ $found == "v$wanted" ]] || die "Seymour needs Node $wanted, and this is Node ${found#v}"
+    docker info >/dev/null 2>&1 || die "Docker is not running; start it, then run scripts/start again"
+
+    HOST=$(setting SERVER_HOST)
+    HOST=${HOST:-127.0.0.1}
+    PORT=$(setting SERVER_PORT)
+    PORT=${PORT:-8000}
+    case $HOST in
+        0.0.0.0 | 127.0.0.1 | localhost) REACH=127.0.0.1 ADDRESS=http://localhost:$PORT ;;
+        :: | ::1) REACH=::1 ADDRESS=http://localhost:$PORT ;;
+        *) REACH=$HOST ADDRESS=http://$HOST:$PORT ;;
+    esac
+    # Both loopbacks: whatever holds either one can answer for "localhost".
+    if listening "$REACH" "$PORT" || { [[ $ADDRESS == http://localhost:* ]] && listening ::1 "$PORT"; }; then
+        die "port $PORT is already in use; stop what is using it (is Seymour or npm run dev running?) or set SERVER_PORT in .env"
+    fi
+
+    # Vite's marker sends pages to its dev server. One that was killed leaves the marker behind.
+    if [[ -f public/hot ]]; then
+        local url
+        url=$(sed -n '1s|^[a-z]*://||p' public/hot)
+        url=${url%%/*}
+        found=${url%:*}
+        found=${found#[}
+        if listening "${found%]}" "${url##*:}"; then
+            die "the Vite dev server is running; stop npm run dev first"
+        fi
+        rm public/hot
+    fi
+}
+
+start_database() {
+    # Set for a database that something else runs, as scripts/backup reads it.
+    [[ -z $(setting SEYMOUR_DB_CONTAINER) ]] || return 0
+    local url port
+    url=$(setting DATABASE_URL)
+    url=${url%%\?*}
+    url=${url%/*}
+    port=${url##*:}
+    if [[ -z $(docker compose ps -q --status running postgres) && $port =~ ^[0-9]+$ ]] && listening 127.0.0.1 "$port"; then
+        die "port $port, which the database needs, is already in use; stop what is using it"
+    fi
+    say "Starting the database"
+    docker compose up -d --wait postgres || die "the database did not start; see the message above"
+}
+
+assets_hash() {
+    local file
+    {
+        find -H resources package.json package-lock.json vite.config.ts tsconfig.json -type f | LC_ALL=C sort |
+            while IFS= read -r file; do
+                printf '%s %s\n' "$(hash_of "$file")" "$file"
+            done
+        # Vite builds these into the pages.
+        grep -E '^(VITE_|APP_NAME=|REVERB_)' .env || true
+    } | sha | cut -c1-64
+}
+
+build() {
+    say "Building Seymour (the first time takes several minutes)"
+    cargo build --release --locked || die "the app could not be built; see the messages above"
+
+    local hash
+    hash=$(assets_hash)
+    [[ -f public/build/manifest.json && -f $STAMP && $(cat "$STAMP") == "$hash" ]] && return 0
+    say "Building the pages"
+    if [[ ! -f node_modules/.package-lock.json || package-lock.json -nt node_modules/.package-lock.json ]]; then
+        npm ci --ignore-scripts --no-audit --no-fund || die "the frontend packages could not be installed"
+    fi
+    npm run --silent build || die "the pages could not be built; see the messages above"
+    printf '%s\n' "$hash" >"$STAMP"
+}
+
+backup_is_due() {
+    local dir newest
+    dir=$(setting BACKUP_DIR)
+    dir=$(folder "${dir:-$HOME/seymour-backups}")
+    newest=$(backups_in "$dir" | tail -n 1)
+    [[ -z $newest || -z $(find "$dir/$newest/checksums" -mmin -1440) ]]
+}
+
+# The migrations are compiled into the app, so this comes after the build.
+update_database() {
+    local status pending=no
+    status=$("$BIN" migrate:status) || die "the database could not be read; see the message above"
+    if printf '%s\n' "$status" | grep -qiw pending; then
+        pending=yes
+    fi
+    if [[ $pending == yes ]] || backup_is_due; then
+        say "Backing up"
+        "$ROOT/scripts/backup" || die "the backup failed, so nothing was changed and the site was not started"
+    fi
+    if [[ $pending == yes ]]; then
+        say "Updating the database"
+        "$BIN" migrate --force || die "the database could not be updated; the backup just made holds it as it was"
+    fi
+}
+
+SERVER='' WORKER='' NAP=''
+
+# Job control gives each its own process group, so Ctrl+C reaches only this script, which then
+# stops them once.
+start_server() {
+    set -m
+    "$BIN" serve </dev/null &
+    SERVER=$!
+    set +m
+}
+
+start_worker() {
+    set -m
+    "$BIN" queue:work </dev/null &
+    WORKER=$!
+    set +m
+    WORKER_STARTED=$SECONDS
+}
+
+running() {
+    [[ -n $1 ]] && kill -0 "$1" 2>/dev/null
+}
+
+stop() {
+    trap - EXIT
+    trap 'kill -KILL $SERVER $WORKER 2>/dev/null || true' INT TERM
+    trap '' HUP
+    [[ -z $NAP ]] || kill "$NAP" 2>/dev/null || true
+    kill -TERM $SERVER $WORKER 2>/dev/null || true
+    local until=$((SECONDS + STOP_WAIT))
+    while running "$SERVER" || running "$WORKER"; do
+        if [[ $SECONDS -ge $until ]]; then
+            kill -KILL $SERVER $WORKER 2>/dev/null || true
+        fi
+        sleep 0.2
+    done
+}
+
+interrupted() {
+    say ""
+    say "Stopping Seymour"
+    stop
+    say "Stopped. The database is still running; \"docker compose stop\" stops it."
+    exit 0
+}
+
+nap() {
+    sleep "$1" &
+    NAP=$!
+    wait "$NAP" || true
+}
+
+serve() {
+    local look=$((SECONDS + BACKUP_LOOK)) delay=1 due=0 announced=no
+    trap stop EXIT
+    trap interrupted INT TERM HUP
+    start_server
+    start_worker
+
+    while :; do
+        running "$SERVER" || die "the server stopped; see the messages above"
+
+        if [[ $announced == no ]] && listening "$REACH" "$PORT"; then
+            announced=yes
+            say "Seymour is running at $ADDRESS"
+            say "Press Ctrl+C to stop."
+        fi
+
+        if [[ $due -ne 0 ]]; then
+            if [[ $SECONDS -ge $due ]]; then
+                due=0
+                start_worker
+            fi
+        elif ! running "$WORKER"; then
+            # A worker that keeps failing is restarted less often.
+            if [[ $((SECONDS - WORKER_STARTED)) -lt 60 ]]; then
+                delay=$((delay < 30 ? delay * 2 : 60))
+            else
+                delay=2
+            fi
+            warn "the queue worker stopped; restarting it in $delay seconds"
+            due=$((SECONDS + delay))
+        fi
+
+        if [[ $SECONDS -ge $look ]]; then
+            look=$((SECONDS + BACKUP_LOOK))
+            if backup_is_due; then
+                say "Making the daily backup"
+                if ! "$ROOT/scripts/backup"; then
+                    warn "the daily backup failed; trying again in an hour"
+                    look=$((SECONDS + BACKUP_RETRY))
+                fi
+            fi
+        fi
+
+        if [[ $announced == yes ]]; then nap 1; else nap 0.2; fi
+    done
+}
+
+# A debug error page would replace the page being edited, whatever .env says.
+export APP_DEBUG=false
+
+check_setup
+start_database
+build
+update_database
+serve

@@ -14,6 +14,8 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// The name of the editor's colour combination in the admin; `None` is the default.
+    pub accent: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

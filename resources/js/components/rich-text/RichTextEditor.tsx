@@ -1,8 +1,41 @@
 import type { Editor, JSONContent } from '@tiptap/core';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
+import { dropPoint } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
+import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from '@tiptap/react';
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type Dispatch,
+    type FormEvent,
+    type KeyboardEvent,
+    type ReactNode,
+    type SetStateAction,
+} from 'react';
 
-import { isAllowedHref, richTextExtensions } from './extensions';
+import { scrollToClear, stickyInsets, useStickyInset } from '@/components/admin/stickyBars';
+import { isAcceptedImage } from '@/components/admin/imageTypes';
+import StatusBadge from '@/components/admin/StatusBadge';
+import { fetchOptions, SEARCH_DELAY_MS, type EntryOption } from '@/components/fields/entryOptions';
+import { ImagePicker } from '@/components/fields/MediaWidget';
+
+import { ImageNode, isAllowedHref, richTextExtensions, storedJson } from './extensions';
+import { isLinkSearch, linkShortcut, linkTo } from './link';
+import { textPaste } from './markdown';
+import { cleanPastedHtml, droppedImagesMessage, transferredFiles } from './paste';
+import PastedImageUpload from './PastedImageUpload';
+import RichTextImage, { type ImageOptions } from './RichTextImage';
+
+const UNSUPPORTED = 'Only JPEG, PNG, GIF, WebP, BMP or HEIC images can be added here.';
+
+/** Image files pasted or dropped into the text, waiting for alt text, and where the next one goes. */
+interface PendingUpload {
+    files: { key: number; file: File }[];
+    pos: number;
+}
 
 interface Props {
     id: string;
@@ -12,22 +45,76 @@ interface Props {
     /** Receives the document once the editor has normalized it, such as adding a trailing paragraph. */
     onLoad?: (value: JSONContent) => void;
     error?: string;
+    /** Where body images are picked from. */
+    libraryUrl: string;
+    /** Where the link box searches entries by title. */
+    linkOptionsUrls: string[];
 }
 
-export default function RichTextEditor({ id, label, value, onChange, onLoad, error }: Props) {
+export default function RichTextEditor({
+    id,
+    label,
+    value,
+    onChange,
+    onLoad,
+    error,
+    libraryUrl,
+    linkOptionsUrls,
+}: Props) {
     const labelId = `${id}-label`;
     const errorId = `${id}-error`;
+    const [notice, setNotice] = useState('');
+    const [pending, setPending] = useState<PendingUpload | null>(null);
+    const nextFile = useRef(0);
+    const [linking, setLinking] = useState(false);
+    const [picking, setPicking] = useState(false);
+    const linkFieldId = `${id}-link`;
+    const [asText] = useState(textPaste);
+    const byKeyboard = useRef(false);
+
+    /** Handles a paste or drop of files, and leaves one of text to the editor. */
+    function takeFiles(data: DataTransfer | null, pos: number) {
+        const files = transferredFiles(data);
+        if (!files) return false;
+        const accepted = files.filter(isAcceptedImage);
+        setNotice(accepted.length < files.length ? UNSUPPORTED : '');
+        if (accepted.length > 0) {
+            const added = accepted.map((file) => ({ key: nextFile.current++, file }));
+            setPending((current) => ({ files: [...(current?.files ?? []), ...added], pos }));
+        }
+        return true;
+    }
+
+    const extensions = useMemo(
+        () => [
+            ...richTextExtensions.filter((extension) => extension.name !== ImageNode.name),
+            ImageNode.extend<ImageOptions>({
+                addOptions: () => ({ libraryUrl }),
+                addNodeView: () => ReactNodeViewRenderer(RichTextImage),
+            }),
+            linkShortcut(() => {
+                setPicking(false);
+                setLinking(true);
+                // For a box already open; a new one focuses itself.
+                document.getElementById(linkFieldId)?.focus();
+            }),
+        ],
+        [libraryUrl, linkFieldId],
+    );
 
     const editor = useEditor({
-        extensions: richTextExtensions,
+        extensions,
         content: value,
         onCreate: ({ editor }) => {
             // Plugins normalize the document on its first transaction, which would otherwise look
             // like an edit as soon as the editor is clicked. Run it now, outside history and updates...
             editor.view.dispatch(editor.state.tr.setMeta('preventUpdate', true).setMeta('addToHistory', false));
-            onLoad?.(editor.getJSON());
+            onLoad?.(storedJson(editor.getJSON()));
         },
-        onUpdate: ({ editor }) => onChange(editor.getJSON()),
+        onUpdate: ({ editor }) => onChange(storedJson(editor.getJSON())),
+        onSelectionUpdate: ({ editor }) => {
+            if (byKeyboard.current) clearBars(editor.view);
+        },
         editorProps: {
             attributes: {
                 id,
@@ -37,8 +124,61 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
                 ...(error ? { 'aria-invalid': 'true', 'aria-describedby': errorId } : {}),
                 class: 'prose-body min-h-64 px-4 py-3 focus:outline-none',
             },
+            transformPastedHTML: (html) => {
+                const cleaned = cleanPastedHtml(html);
+                setNotice(cleaned.droppedImages > 0 ? droppedImagesMessage(cleaned.droppedImages) : '');
+                return cleaned.html;
+            },
+            transformPastedText: (text, plain) => {
+                setNotice('');
+                return asText.transformPastedText(text, plain);
+            },
+            handleScrollToSelection: clearBars,
+            // Arrow keys and typing move the caret natively, without asking ProseMirror to scroll, and the
+            // browser counts a caret behind a sticky bar as visible. A pointer selection is left where it is.
+            handleDOMEvents: {
+                keydown: () => {
+                    byKeyboard.current = true;
+                    return false;
+                },
+                mousedown: () => {
+                    byKeyboard.current = false;
+                    return false;
+                },
+            },
+            handlePaste: (view, event, slice) =>
+                takeFiles(event.clipboardData, view.state.selection.from) || asText.handlePaste(view, event, slice),
+            handleDrop: (view, event) => {
+                // A drag that began in the editor moves what it holds, whatever files the browser adds to it.
+                if (view.dragging) return false;
+                const pos = betweenBlocks(view, event.clientX, event.clientY);
+                if (!takeFiles(event.dataTransfer, pos)) return false;
+                event.preventDefault();
+                return true;
+            },
         },
     });
+
+    // The writer may go on typing while the alt text is asked for.
+    useEffect(() => {
+        function follow({ transaction }: { transaction: Transaction }) {
+            if (!transaction.docChanged) return;
+            setPending((current) => current && { ...current, pos: transaction.mapping.map(current.pos) });
+        }
+        editor.on('transaction', follow);
+        return () => {
+            editor.off('transaction', follow);
+        };
+    }, [editor]);
+
+    const next = pending?.files[0];
+
+    function dropFirst(pos: number) {
+        setPending((current) => {
+            const files = current?.files.slice(1) ?? [];
+            return files.length > 0 ? { files, pos } : null;
+        });
+    }
 
     return (
         <div>
@@ -46,15 +186,48 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
                 {label}
             </span>
             <div
-                className={`mt-1 rounded-md border bg-white shadow-xs focus-within:border-zinc-900 focus-within:outline-2 focus-within:outline-zinc-900/20 ${
-                    error ? 'border-red-600' : 'border-zinc-300'
+                className={`mt-1 rounded-xl border bg-sunk shadow-xs focus-within:border-accent focus-within:outline-2 focus-within:outline-accent/25 ${
+                    error ? 'border-danger' : 'border-line'
                 }`}
             >
-                <Toolbar editor={editor} label={label} />
+                <Toolbar
+                    editor={editor}
+                    label={label}
+                    id={id}
+                    libraryUrl={libraryUrl}
+                    linkOptionsUrls={linkOptionsUrls}
+                    linking={linking}
+                    setLinking={setLinking}
+                    picking={picking}
+                    setPicking={setPicking}
+                    linkFieldId={linkFieldId}
+                />
+                {pending && next && (
+                    <PastedImageUpload
+                        key={next.key}
+                        id={`${id}-paste`}
+                        libraryUrl={libraryUrl}
+                        file={next.file}
+                        remaining={pending.files.length - 1}
+                        onUploaded={(item) => {
+                            editor
+                                .chain()
+                                .focus()
+                                .insertContentAt(pending.pos, { type: 'image', attrs: { mediaId: item.id } })
+                                .run();
+                            dropFirst(editor.state.selection.to);
+                        }}
+                        onCancel={() => {
+                            dropFirst(pending.pos);
+                            editor.commands.focus();
+                        }}
+                    />
+                )}
                 <EditorContent editor={editor} />
             </div>
+            <output className="mt-1 block text-sm text-muted empty:hidden">{notice}</output>
             {error && (
-                <p id={errorId} className="mt-1 text-sm text-red-700">
+                <p id={errorId} className="mt-1 text-sm text-danger">
                     {error}
                 </p>
             )}
@@ -62,7 +235,54 @@ export default function RichTextEditor({ id, label, value, onChange, onLoad, err
     );
 }
 
-function Toolbar({ editor, label }: { editor: Editor; label: string }) {
+/** Scrolls the caret out from under the sticky toolbar and Save bar, and says whether it had to. */
+function clearBars(view: EditorView): boolean {
+    const delta = scrollToClear(view.coordsAtPos(view.state.selection.head), window.innerHeight, stickyInsets());
+    if (delta === 0) return false;
+    window.scrollBy(0, delta);
+    return true;
+}
+
+/** Where an image dropped at a point goes: before or after the block there, by the half it lands on. */
+function betweenBlocks(view: EditorView, x: number, y: number): number {
+    const at = view.posAtCoords({ left: x, top: y })?.pos;
+    const image = view.state.schema.nodes['image']?.create();
+    if (at === undefined || !image) return view.state.selection.from;
+
+    const $at = view.state.doc.resolve(at);
+    let boundary = at;
+    if ($at.parent.isTextblock) {
+        const block = view.nodeDOM($at.before());
+        const rect = block instanceof Element ? block.getBoundingClientRect() : null;
+        boundary = rect && y < rect.top + rect.height / 2 ? $at.before() : $at.after();
+    }
+
+    return dropPoint(view.state.doc, boundary, new Slice(Fragment.from(image), 0, 0)) ?? at;
+}
+
+function Toolbar({
+    editor,
+    label,
+    id,
+    libraryUrl,
+    linkOptionsUrls,
+    linking,
+    setLinking,
+    picking,
+    setPicking,
+    linkFieldId,
+}: {
+    editor: Editor;
+    label: string;
+    id: string;
+    libraryUrl: string;
+    linkOptionsUrls: string[];
+    linking: boolean;
+    setLinking: Dispatch<SetStateAction<boolean>>;
+    picking: boolean;
+    setPicking: Dispatch<SetStateAction<boolean>>;
+    linkFieldId: string;
+}) {
     const state = useEditorState({
         editor,
         selector: ({ editor }) => ({
@@ -73,13 +293,17 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
             bulletList: editor.isActive('bulletList'),
             orderedList: editor.isActive('orderedList'),
             blockquote: editor.isActive('blockquote'),
+            code: editor.isActive('code'),
+            codeBlock: editor.isActive('codeBlock'),
             link: editor.isActive('link'),
             href: (editor.getAttributes('link')['href'] as string | undefined) ?? '',
+            empty: editor.state.selection.empty,
         }),
     });
-    const [linking, setLinking] = useState(false);
 
     const chain = () => editor.chain().focus();
+    const bar = useRef<HTMLDivElement>(null);
+    useStickyInset(bar, 'top');
 
     // TipTap's focus() waits a frame; focus the editor now, before the link field unmounts...
     function closeLinkForm() {
@@ -88,7 +312,11 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
     }
 
     return (
-        <div className="border-b border-zinc-200">
+        <div
+            ref={bar}
+            data-sticky-bar
+            className="sticky top-0 z-10 max-h-[60svh] overflow-y-auto rounded-t-xl border-b border-line bg-pop"
+        >
             <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap gap-1 p-1.5">
                 <ToolButton
                     label="Bold"
@@ -149,14 +377,78 @@ function Toolbar({ editor, label }: { editor: Editor; label: string }) {
                     “ Quote
                 </ToolButton>
                 <Separator />
-                <ToolButton label="Link" active={state.link || linking} onClick={() => setLinking((open) => !open)}>
+                <ToolButton
+                    label="Code"
+                    shortcut="Control+E"
+                    active={state.code}
+                    onClick={() => chain().toggleCode().run()}
+                >
+                    <span className="font-mono">{'</>'}</span>
+                </ToolButton>
+                <ToolButton
+                    label="Code block"
+                    shortcut="Control+Alt+C"
+                    active={state.codeBlock}
+                    onClick={() => chain().toggleCodeBlock().run()}
+                >
+                    <span className="font-mono">{'{ }'}</span> Code
+                </ToolButton>
+                <ToolButton label="Divider" active={false} onClick={() => chain().setHorizontalRule().run()}>
+                    — Divider
+                </ToolButton>
+                <Separator />
+                <ToolButton
+                    label="Link"
+                    shortcut="Control+K"
+                    active={state.link || linking}
+                    onClick={() => {
+                        setPicking(false);
+                        setLinking((open) => !open);
+                    }}
+                >
                     Link
                 </ToolButton>
+                <ToolButton
+                    label="Image"
+                    active={picking}
+                    onClick={() => {
+                        setLinking(false);
+                        setPicking((open) => !open);
+                    }}
+                >
+                    Image
+                </ToolButton>
             </div>
+            {picking && (
+                <div className="border-t border-line p-2">
+                    <ImagePicker
+                        name={`${id}-image`}
+                        label="Insert an image from the library"
+                        libraryUrl={libraryUrl}
+                        value={null}
+                        onChange={(mediaId) => {
+                            if (mediaId !== null) chain().insertContent({ type: 'image', attrs: { mediaId } }).run();
+                        }}
+                        error={undefined}
+                        open
+                        onOpenChange={(open) => {
+                            setPicking(open);
+                            // After the picker unmounts, which TipTap's focus() waits for.
+                            if (!open) editor.commands.focus();
+                        }}
+                    />
+                </div>
+            )}
             {linking && (
                 <LinkForm
                     key={state.href}
                     href={state.href}
+                    inputId={linkFieldId}
+                    optionsUrls={linkOptionsUrls}
+                    onPick={(option) => {
+                        linkTo(editor, option.url, state.empty && !state.link ? option.title : undefined);
+                        closeLinkForm();
+                    }}
                     onApply={(href) => {
                         chain().extendMarkRange('link').setLink({ href }).run();
                         closeLinkForm();
@@ -193,8 +485,8 @@ function ToolButton({
             aria-keyshortcuts={shortcut}
             title={shortcut ? `${label} (${shortcut.replaceAll('Control', 'Ctrl')})` : label}
             onClick={onClick}
-            className={`min-h-9 min-w-9 rounded px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-zinc-900 ${
-                active ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+            className={`min-h-9 min-w-9 rounded px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-accent ${
+                active ? 'bg-accent-soft text-accent' : 'text-ink/80 hover:bg-sunk'
             }`}
         >
             {children}
@@ -203,72 +495,144 @@ function ToolButton({
 }
 
 function Separator() {
-    return <span aria-hidden="true" className="mx-1 my-1.5 w-px bg-zinc-200" />;
+    return <span aria-hidden="true" className="mx-1 my-1.5 w-px bg-sunk" />;
 }
+
+type LinkableOption = EntryOption & { url: string };
+
+const UNPUBLISHED_HINT = 'Visitors get a page not found from this link until it is published.';
 
 function LinkForm({
     href,
+    inputId,
+    optionsUrls,
     onApply,
+    onPick,
     onRemove,
     onCancel,
 }: {
     href: string;
+    inputId: string;
+    optionsUrls: string[];
     onApply: (href: string) => void;
+    onPick: (option: LinkableOption) => void;
     onRemove: () => void;
     onCancel: () => void;
 }) {
-    const inputId = useId();
     const [value, setValue] = useState(href);
     const [invalid, setInvalid] = useState(false);
+    // The last answered search. `options` is null when it could not be loaded.
+    const [found, setFound] = useState<{ query: string; options: LinkableOption[] | null } | null>(null);
+    const [active, setActive] = useState(0);
+
+    const query = value.trim();
+    const searching = isLinkSearch(query);
+
+    useEffect(() => {
+        if (!searching) return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            Promise.all(optionsUrls.map((url) => fetchOptions(url, { q: query }, controller.signal)))
+                .then((lists) => {
+                    const options = lists.flat().filter((option): option is LinkableOption => option.url !== null);
+                    setFound({ query, options });
+                    setActive(0);
+                })
+                .catch(() => !controller.signal.aborted && setFound({ query, options: null }));
+        }, SEARCH_DELAY_MS);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [optionsUrls, query, searching]);
+
+    // Earlier matches stay on screen while a new search runs, but Enter waits for its own.
+    const pending = searching && found?.query !== query;
+    const failed = searching && !pending && found?.options === null;
+    const list = searching ? (found?.options ?? null) : null;
+    const optionId = (option: EntryOption) => `${inputId}-option-${option.kind}-${option.id}`;
+    const current = list?.[active];
+    const activeId = current ? optionId(current) : undefined;
+
+    // Focus stays on the input, so the list doesn't scroll to the highlighted option by itself.
+    useEffect(() => {
+        if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+    }, [activeId]);
 
     function apply(event: FormEvent) {
         event.preventDefault();
-        const trimmed = value.trim();
-        if (!isAllowedHref(trimmed)) {
+        if (!isAllowedHref(query)) {
             setInvalid(true);
             return;
         }
-        onApply(trimmed);
+        onApply(query);
     }
+
+    function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+        const count = list?.length ?? 0;
+        if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && count > 0) {
+            event.preventDefault();
+            setActive((active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
+        } else if (event.key === 'Enter') {
+            if (pending) {
+                event.preventDefault();
+            } else if (current) {
+                event.preventDefault();
+                onPick(current);
+            } else {
+                apply(event);
+            }
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
+        }
+    }
+
+    const listId = `${inputId}-options`;
+    const hintId = `${inputId}-hint`;
+    const hint = failed
+        ? 'The list could not be loaded. Reload the page and try again.'
+        : list?.length === 0
+          ? 'No matches.'
+          : current && current.status !== null && current.status !== 'published'
+            ? UNPUBLISHED_HINT
+            : '';
 
     // A nested <form> would submit the article form, so Enter and Escape are handled on the input.
     return (
-        <fieldset className="flex flex-wrap items-end gap-2 border-t border-zinc-200 p-2">
+        <fieldset className="flex flex-wrap items-end gap-2 border-t border-line p-2">
             <legend className="sr-only">Link</legend>
             <div className="min-w-48 grow">
-                <label htmlFor={inputId} className="block text-xs font-medium text-zinc-600">
-                    Link address
+                <label htmlFor={inputId} className="block text-xs font-medium text-muted">
+                    Link address or title
                 </label>
                 <input
                     id={inputId}
                     type="text"
-                    inputMode="url"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={Boolean(list?.length)}
+                    aria-controls={listId}
+                    aria-activedescendant={activeId}
+                    autoComplete="off"
                     // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user just asked for this field
                     autoFocus
                     value={value}
-                    placeholder="https://… or /articles/…"
+                    placeholder="Search titles, or https://… or /…"
                     aria-invalid={invalid || undefined}
-                    aria-describedby={invalid ? `${inputId}-error` : undefined}
+                    aria-describedby={[invalid ? `${inputId}-error` : '', hintId].join(' ').trim()}
                     onChange={(event) => {
                         setValue(event.target.value);
                         setInvalid(false);
                     }}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter') apply(event);
-                        if (event.key === 'Escape') onCancel();
-                    }}
-                    className="mt-0.5 block w-full rounded border border-zinc-300 px-2 py-1 text-sm aria-invalid:border-red-600"
+                    onKeyDown={onKeyDown}
+                    className="mt-0.5 block w-full rounded border border-line px-2 py-1 text-sm aria-invalid:border-danger"
                 />
-                {invalid && (
-                    <p id={`${inputId}-error`} className="mt-0.5 text-xs text-red-700">
-                        Use an address starting with https://, http://, mailto: or /.
-                    </p>
-                )}
             </div>
             <button
                 type="button"
                 onClick={apply}
-                className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                className="rounded bg-accent px-3 py-1 text-sm font-medium text-accent-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
                 Apply
             </button>
@@ -276,18 +640,62 @@ function LinkForm({
                 <button
                     type="button"
                     onClick={onRemove}
-                    className="rounded border border-zinc-300 px-3 py-1 text-sm font-medium hover:bg-zinc-100"
+                    className="rounded border border-line px-3 py-1 text-sm font-medium hover:bg-sunk"
                 >
                     Remove link
                 </button>
             )}
-            <button
-                type="button"
-                onClick={onCancel}
-                className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100"
-            >
+            <button type="button" onClick={onCancel} className="rounded px-3 py-1 text-sm text-muted hover:bg-sunk">
                 Cancel
             </button>
+            {invalid && (
+                <p id={`${inputId}-error`} className="w-full text-xs text-danger">
+                    Use an address starting with https://, http://, mailto: or /.
+                </p>
+            )}
+            <output id={hintId} className="block w-full text-xs text-muted empty:hidden">
+                {hint}
+            </output>
+            <div
+                id={listId}
+                // A native select or datalist can't show matches fetched as the editor types.
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+                role="listbox"
+                tabIndex={-1}
+                aria-label="Articles and pages"
+                hidden={!list?.length}
+                // Keeps focus in the input while an option is clicked.
+                onMouseDown={(event) => event.preventDefault()}
+                className="max-h-60 w-full overflow-auto rounded-xl border border-line bg-pop py-1 shadow-lg"
+            >
+                {list?.map((option, index) => (
+                    // The input keeps focus and handles the keys for every option.
+                    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
+                    <div
+                        key={optionId(option)}
+                        id={optionId(option)}
+                        // An `<option>` only works inside a select or datalist.
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={index === active}
+                        // Not on enter: a list appearing under a resting pointer would take the highlight.
+                        onMouseMove={() => setActive(index)}
+                        onClick={() => onPick(option)}
+                        className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${index === active ? 'bg-sunk' : ''}`}
+                    >
+                        <span className="grow">{option.title}</span>
+                        <span className="sr-only">, </span>
+                        <span className="text-xs text-muted">{option.kind}</span>
+                        {option.status && option.status !== 'published' && (
+                            <>
+                                <span className="sr-only">, </span>
+                                <StatusBadge status={option.status} />
+                            </>
+                        )}
+                    </div>
+                ))}
+            </div>
         </fieldset>
     );
 }

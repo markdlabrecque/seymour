@@ -40,11 +40,17 @@ npm run --silent check
 step "Frontend types (tsc, strict)"
 npm run --silent types:check
 
+step "Frontend tests"
+npm run --silent test
+
 step "Frontend build"
 npm run --silent build
 
 step "Public pages load no editor code"
 node scripts/public-bundle-check.mjs
+
+step "Built site asks no other host for styles or fonts"
+node scripts/font-build-check.mjs
 
 step "Frontend advisories (npm audit)"
 npm audit

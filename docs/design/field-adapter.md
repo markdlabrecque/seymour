@@ -30,7 +30,7 @@ A second type such as Page would copy every row of that table. The owner has dec
 
 - Editors creating types or fields at runtime.
 - Revisions and edit history. The owner has ruled them out for now (Section 9, decision 6).
-- Translations, multi-value fields (tags, repeaters) and media upload. Sections 4.4 and 10 cover how media would plug in.
+- Translations, media upload, and repeaters (a list of grouped inputs) other than the rows of an image and text that Phases 11 and 12 build. Sections 4.4 and 10 cover how media would plug in. Tags are a multi-value field that Phase 10 builds, as a linked field (4.4).
 - Per-field rich-text profiles. Every rich-text field uses the one allowed set that `RichText` defines (decision 4).
 - A proc macro that declares a model and its fields together (decision 5).
 - Generic public templates. Public pages stay hand-written per type, because they are design work rather than CRUD.
@@ -206,6 +206,7 @@ pub trait ContentType: Model + RouteModel + Serialize {
     const PUBLIC_PATH: &'static str;
     const CREATED_MESSAGE: &'static str = "Saved.";
     const UPDATED_MESSAGE: &'static str = "Changes saved.";
+    const CREATE_LABEL: &'static str = "Save"; // "Save draft" for types that publish
 
     fn fields() -> Fields<Self>;
     fn title(&self) -> &str;
@@ -223,7 +224,7 @@ pub trait ContentType: Model + RouteModel + Serialize {
 **What stays hand-written per type:**
 
 - The `#[model]` struct, its enums, factory and migration.
-- Domain rules that are not field rules. Publishing is shared through `Publishable` (Section 6), because Article and Page use the same workflow. Each type still opts in, and its public handlers decide what visitors see. The slug lock moves into `Slug::locked_when`, which Page reuses with the same predicate.
+- Domain rules that are not field rules. Publishing is shared through `Publishable` (Section 6), because Article, Page and Tag use the same workflow. Each type still opts in, and its public handlers decide what visitors see. The slug lock moves into `Slug::locked_when`, which Page reuses with the same predicate.
 - Public pages and their handlers, which use `public_value` helpers.
 - Extra admin actions as focused sub-resources, such as `article_publication` today.
 
@@ -239,19 +240,27 @@ Each field type is one Rust file in `src/content/fields/`, one React widget in `
 | Field | Column type | Rules and decode | Widget (`kind`) | `public_value` |
 | --- | --- | --- | --- | --- |
 | `Text` | `String` / `Option<String>` | `required`, `max_length(n)`; normalize trims | `text`: `<input>`, or `<textarea>` with `.multiline()` | the string |
-| `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true | the string |
-| `RichTextField` | `RichText` (jsonb) | `required`; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor` | `RichText::to_html()` as a string |
-| `Boolean` (with Page) | `bool` | none, or `accepted` | `boolean`: checkbox | the bool |
-| `Date` (later) | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
+| `Slug` | `String` | `required`, `max_length(255)`, slug regex with today's message, `unique_in(table, column)` with `.ignore(entry.key)` on update; `.reserved(list)` adds `not_one_of(list)` for types served at the site root (4.8); normalize trims and lowercases; `check` rejects a change when `locked_when(entry)` is true; `.from(column)` names the field a new entry's slug is filled from | `slug`: prefix from `M::PUBLIC_PATH`, disabled with the locked hint when `config.locked` is true; on the New form, filled from the `config.source` field until the editor types a slug | the string |
+| `RichTextField` | `RichText` (jsonb) | `required` plus `KnownMedia`, which refuses a body naming an image that isn't in the media library; `decode` uses serde into `RichText`, which already rejects any node, mark or attribute outside the allowed set; `check` applies `not_blank` | `richText`: the existing `RichTextEditor`; config `{ libraryUrl }` for body images (GH-86) | `RichText::to_html()` as a string, without images. Public handlers send `public_body_html`, which draws a body's images from the library in one query. `uses_media` finds the entries whose body names an image |
+| `Boolean` (with Page) | `bool` | none, or `accepted`; with `only_one()`, a yes is refused while another entry has one, naming it | `boolean`: checkbox | the bool |
+| `Date` | `civil::Date` / `Option<Date>` | `Rule::date()`; decode with serde | `date`: `<input type="date">` | ISO date; the page formats it |
 | `Reference<T: ContentType>` (later) | `u64` / `Option<u64>` foreign id | `exists_in(T::META.table, "id")`, optionally filtered | `reference`: a combobox; options come from a lazy Inertia prop or a small JSON search route under `/admin/{T::ADMIN_PATH}/options` | `{ title, url }`, batch-loaded by the public handler to avoid N+1 queries |
 | `Media` (later, needs its own design) | `Option<u64>` foreign id to a `media` table | `exists_in(media, id)` | `media`: pick or upload, posting to a separate `admin/media` resource with multipart | `{ url, alt, width, height }` |
+| `Tags` (a linked field, Article only) | none: rows of `tags` and the `article_tag` join table | `normalize` trims, collapses inner spaces and drops blanks and repeats that differ only in case; a rule allows at most 10 tags of 50 characters; `decode` yields the tags | `tags`: chips with remove buttons, an input that adds on Enter, comma or leaving the box, and suggestions from `GET /admin/articles/tags?q=`; a tag that exists is `{ id, name }`, a typed one is its name | none: public handlers call `published_tag_names` for a whole slice with one query |
+| `ImageTexts` (a linked field, Page and Article) | none: rows of `page_image_texts` or `article_image_texts`, a table per type that implements `HasImageTexts`, each with an `image_id` foreign key that is set to `null` when the media is deleted, `text` and `position` | `normalize` trims the text; a rule allows at most 30 rows; each row's image must exist and its text has at most 2000 characters; `decode` refuses unknown keys and drops rows with neither | `imageText`: the media picker beside a textarea per row, with add, remove, up and down | none: the public handlers call `public_image_texts`, which loads the rows and then their images, two queries for any number of rows |
 
 `Reference` and `Media` show why storage stays per column. A foreign key with `constrained()` keeps the reference honest, and a JSON blob can't do that.
+
+**Linked fields.** `Field` is bound to one column of the entry's row. A tag list has no column: it lives in other tables, so it implements `LinkedField` instead and is added with `Fields::add_linked`. The pipeline decodes it like any field, but it saves it after the row, in the same transaction (`Decoded::create` opens one only when a linked field is present; `Decoded::update` always does, Section 4.6), so an error from the link save undoes the row. `Decoded::update` also compares what each linked field loads before and after the save, and moves `updated_at` when that is all that changed, so a linked field gets this without code of its own. The edit form calls `Fields::entry`, which asks a linked field to `load` its value for the entry; `load` takes a slice of entries so a caller with many entries pays one query. Use a column field when one value fits a column and a foreign key can't help, a linked field when the value is a set of rows that other pages list or rename.
+
+**An article's summary** is `Text::optional(Article::summary)` with at most 300 characters and `.multiline()`, listed after the slug. The list shows it under the title. It is also the article page's description; without one, the description is `RichText::excerpt` of the body, at most 160 characters.
+
+**Which storage for a list of words.** Typed words in a `jsonb` list on the entry need no core change, but each entry keeps its own copy, so correcting a spelling means editing every entry. Tags use a shared `tags` table instead (decision 7), so one rename reaches every article and its filtered list. A repeater of grouped inputs is a different case: its rows belong to one entry and don't need renaming everywhere. Rows of plain values may stay in a `jsonb` column. Rows that point at another table, such as an image and text, get their own table, so the pointer is a foreign key that the database keeps honest (decision 8).
 
 Rich text needs two changes on top of what exists:
 
 - **Trimming.** `trim_strings` skips only a top-level `body` key. A rich-text field named anything else would lose the spaces between formatted runs, which `spaces_between_formatted_runs_survive_saving` guards against. Change the exemption from the key name to the value's shape, so that a top-level object whose `type` is `"doc"` is never trimmed. The `Text` and `Slug` fields also trim in `normalize`, so they don't depend on the middleware.
-- **Formats.** Every rich-text field uses the one allowed set that `RichText` defines: h2, h3, lists, quote, bold, italic and safe links (decision 4). `RichTextField` has no format options, and its `config` stays empty. Changing the set means changing `RichText` and `extensions.ts` together, which the rich-text fixture check guards. Article and Page both render their title as the page's `h1`, so the h2/h3 limit suits both.
+- **Formats.** Every rich-text field uses the one allowed set that `RichText` defines: h2, h3, lists, quote, bold, italic, strikethrough, inline code, code blocks (plain text with an optional language of letters, digits, `+`, `#` and `-`), dividers, safe links and library images (decision 4, GH-103). `RichTextField` has no format options, and its `config` carries `libraryUrl`, where the editor picks body images (GH-86), and `linkOptionsUrls`, the `entry_options` routes the link box searches to link an article or page by title (GH-105). Article and Page both have an options route, and a picked entry is stored as its public address, the same `link` mark a typed one makes. Changing the set means changing `RichText` and `extensions.ts` together, which the rich-text fixture check guards. Article and Page both render their title as the page's `h1`, so the h2/h3 limit suits both.
 
 ### 4.5 What the server sends to Inertia
 
@@ -260,20 +269,22 @@ Admin pages get one schema and one value map. The input shape stays flat (`{ tit
 ```json
 {
   "schemaVersion": 1,
-  "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "publicPath": "/articles/" },
+  "contentType": { "label": "Article", "plural": "Articles", "adminPath": "/admin/articles", "createLabel": "Save draft", "publicPath": "/articles/" },
   "fields": [
     { "name": "title", "kind": "text", "label": "Title", "required": true, "initial": "", "config": { "maxLength": 255, "multiline": false } },
     { "name": "slug", "kind": "slug", "label": "Slug", "required": true, "initial": "",
       "config": { "maxLength": 255, "prefix": "/articles/", "locked": false,
                   "hint": "Lowercase letters, numbers and hyphens. It locks when the article is first published.",
-                  "lockedHint": "Locked: this article has been published, so its address may already be shared." } },
+                  "lockedHint": "Locked: this article has been published, so its address may already be shared.",
+                  "source": "title" } },
     { "name": "body", "kind": "richText", "label": "Body", "required": true,
       "initial": { "type": "doc", "content": [{ "type": "paragraph" }] }, "config": {} }
   ],
   "entry": {
     "id": 7,
     "values": { "title": "…", "slug": "…", "body": { "type": "doc", "content": [] } },
-    "publication": { "status": "draft", "publishedAt": null }
+    "publication": { "status": "draft", "publishedAt": null },
+    "updatedAt": "2026-12-16T18:00:00.000001Z"
   }
 }
 ```
@@ -322,6 +333,22 @@ The pipeline is a plain function, `Fields::<M>::validate(input, entry) -> larave
 
 **Error shape.** Errors use the framework's: the `errors` prop for Inertia, and a `422` `{ message, errors: { "body": ["…"], "body.content.0": ["…"] } }` for JSON clients. Each field owns its name and any path below it. The generic form gives a field the first error whose key is `name` or starts with `name.`, which `ArticleForm` already does for `body`.
 
+**Stale saves.** An older window must not silently undo a newer save. `entry.updatedAt` is the stored `updated_at` at full precision, the edit form sends it back as `updated_at` with each save, and `update` refuses a request without it. `Decoded::update` locks the row, compares, and writes in one transaction, so two saves from the same copy can't both pass; a mismatch is a validation failure on `updated_at`. No version column is needed. The form keeps what was typed, links to the current copy in a new tab and offers "Save mine anyway", which sends the version the refusal showed, so it is refused again if the entry has changed since.
+
+The form holds the version it was filled from, not the latest prop: a refused save brings newer props with it. A save in the same window takes the new version. Publishing and unpublishing move `updated_at` but load nothing into the form, so the window takes that version only if the stored values are still the ones it was filled from (`version.ts`). A browser copy of unsaved writing keeps its version, so restoring an old one is refused too.
+
+**Held edits.** A live entry can hold one edited copy of its form, in `held_edits`, that visitors don't see. It is not a history: saving again replaces it. `/admin/{type}/{id}/held-edit` takes the form and `updated_at` as an update does: `PUT` keeps the values after the same validation, `POST` publishes the sent values, and `DELETE` discards the copy. Drafts and scheduled entries refuse all three. Keeping writes only the `held_edits` row, so a typed tag is created on publish.
+
+The version that every write compares is then the newer of the entry's and the copy's `updated_at` (`content::version`), and any save of the entry removes the copy, in the same transaction. The edit page sends that version as `entry.updatedAt`. It opens on the held copy, laid over the entry's values by `Fields::overlay`, with a `held` flag and a `leftOut` list. The page says the form shows edits that are not live yet, and names anything left out.
+
+**A save on a live entry.** A plain `PUT /admin/{type}/{id}` of an entry that is live when it arrives is held, not published: `update` goes through `keep` and says "Changes saved. Visitors see them once you press Publish changes." The entry's state decides, not the button, so a form opened while an entry was scheduled is held once the entry has gone live. Drafts and scheduled entries save straight away, as before. On a live entry the form has three buttons. Save holds what is on screen. Publish changes (`POST …/held-edit`) puts what is on screen live and says "Changes published.". Discard edits asks first, then sends `DELETE …/held-edit` and loads the live values into the form. Each button has its own message when the request fails, and a refusal of an older window offers to repeat that same button ("Save mine anyway", "Publish mine anyway", "Discard anyway"). The browser's copy of unsaved writing is kept per entry, so it covers all three.
+
+Unpublishing saves the copy into the draft first, so it can be refused by a field rule, such as a tag name taken since. The publication controls then say so plainly: the held edits no longer pass a check, with the rule's message, and the editor can fix them and publish or save, or discard them, before trying again. `Fields::with_held` lays the copy over the form's values. Each field's `prune` leaves out media, tags and related entries deleted since, and `with_held` names them.
+
+Decision 6 stands: there is still no history. An entry has at most one held copy, and each save replaces it.
+
+**Lost races.** A `unique` or `only_one` rule checks before the write, so another save can take the value in between and the unique index refuses the write. `Fields::store` and `Fields::save` then validate again, now that the other save has committed, and answer with the usual field message instead of a server error.
+
 **Authorization.** Today the `Authenticate` middleware on the `/admin` group means any signed-in user can edit. That stays. A later `ContentType::policy()` hook can add per-type policies without changing the handlers.
 
 **React side.**
@@ -339,7 +366,8 @@ export interface WidgetProps<K extends FieldKind> {
     value: FieldValue;         // each widget narrows its own value type
     onChange: (value: FieldValue) => void;
     onLoad: (value: FieldValue) => void; // rich text normalizes on mount
-    error: string | undefined;
+    error: string | undefined; // the first at the field's name or below it
+    errors: Record<string, string | undefined>; // every one, by path, such as image_texts.1.text
 }
 
 // registry.tsx: the mapped type makes tsc fail when a kind has no widget
@@ -352,10 +380,14 @@ const widgets: { [K in FieldKind]: ComponentType<WidgetProps<K>> } = {
 
 The registry's `FieldWidget` checks the kind at runtime too. A kind the script has no widget for, such as one added by a deploy that an open page predates, renders an "Unknown field kind" notice in place of the widget instead of crashing the form; the field keeps its value and is sent back unchanged.
 
+A linked field whose value is made of parts may add rules at paths below its name with `LinkedField::rules_below`, and its widget receives every error below the name, so each part shows its own message.
+
 `EntryForm.tsx` replaces `ArticleForm.tsx`. It renders `fields.map(schema => widgets[schema.kind])`, and it takes over two behaviours from `ArticleForm`, applied to each field:
 
 - After a successful `put`, the server's saved values become the new baseline for any field the user hasn't edited since sending. This covers the trimmed title and the lowercased slug.
 - A widget's `onLoad` value becomes that field's default, so a freshly mounted rich-text editor doesn't mark the form dirty.
+
+**Unsaved changes.** While the form is dirty, `useUnsavedWarning` asks before an Inertia visit, before Back and Forward, and before the browser unloads the page. A request that leaves the form on screen, such as its own save or Publish, spreads `keepsForm` into its visit options to go without asking. Inertia 3 has no cancellable event for Back and Forward, so `watchHistory`, called before `createInertiaApp`, registers a `popstate` listener ahead of Inertia's and stops the event there when the editor stays.
 
 `Admin/Entries/{Index,Create,Edit}.tsx` replace the three Article admin pages. `Edit` shows `StatusBadge` and `PublicationControls` when `entry.publication` is present. `PublicationControls` takes its publication URL and public URL from props instead of hard-coding `/admin/articles/` and `/articles/`, and `ArticleStatus` becomes `PublicationStatus`.
 
@@ -371,7 +403,7 @@ Public handlers stay per type. They call a helper:
 let props = Article::fields().public_values(&article); // { title, slug, body: "<p>…</p>" }
 ```
 
-Article's public handler does not change in this plan, which keeps `bodyHtml` and the current `Articles/Show` props exactly as they are. Page's public handler uses the helper from the start. Moving Article to the helper later would be a separate, small PR that renames a prop.
+Article's public props do not change in this plan, which keeps `bodyHtml` and the current `Articles/Show` props exactly as they are. Page's public handler uses the helper from the start. Moving Article to the helper later would be a separate, small PR that renames a prop.
 
 ### 4.8 Pages at the site root
 
@@ -399,7 +431,7 @@ What comes with the fallback:
 - It handles only GET and HEAD. The framework answers any other method on an unknown path with a 404 before the fallback or its middleware runs, so the handler needs no method check.
 - It has no URL that `route!` can build. A page's address comes from `Page::public_url()` (`format!("/{slug}")`), which the admin "View public page" link and any later navigation use.
 - A path containing a dot or more than one segment 404s without a query. A slug-shaped path that matches no published page costs one indexed query, then 404s through the Inertia `Error` page as it does today.
-- `/` stays `welcome::show`. Making the home page a Page is out of scope.
+- `/` is `home::show`, a route: it shows the published page ticked "Use as front page", if there is one, then the five newest published articles. That page is left out of the header's links, keeps its `/{slug}` address and names `/` as its canonical link there. `Boolean::only_one` and a partial unique index on `pages.is_front_page` keep it to one page.
 - `/api/...` is still handled by the API group's own fallback, because the longest matching prefix wins.
 - The model's name clashes with `laravel::inertia::Page`, which the handlers already import as `Page`. Keep the model as `Page`, and write the Inertia type as `inertia::Page` in any handler that uses both.
 
@@ -419,6 +451,7 @@ Slug::new(Self::slug, "Slug")
 | `admin` | The admin group and the `/admin` redirect |
 | `login`, `logout` | Sessions |
 | `articles` | Article index and show |
+| `search` | The visitors' search page |
 | `up` | Health check (`.health("/up")` in `src/app.rs`) |
 | `api` | API routes and the API fallback |
 | `broadcasting` | `POST /broadcasting/auth`, registered by `.channels(..)` |
@@ -437,7 +470,7 @@ Names with a dot, such as `favicon.ico`, `robots.txt` and `sitemap.xml`, can nev
 
 An entry with no matching route, such as `storage`, is allowed. The test only fails when a route or file is missing from the list.
 
-**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. If a later release adds `/search` while a published page has the slug `search`, the route silently hides the page. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page. That stops the deploy until an editor renames the page, which in turn needs an explicit decision because published slugs are locked.
+**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. A newly reserved name would silently hide a published page that has it. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page, as `reserve_search_address` does for `search`. Published slugs are locked in the admin, so its message gives the statement that changes one.
 
 ## 5. Adding a field type: worked example (Boolean, with Page)
 
@@ -447,6 +480,10 @@ An entry with no matching route, such as `storage`, is allowed. The test only fa
 4. Use it: `.add(Boolean::new(Self::show_in_nav, "Show in navigation"))`.
 
 Nothing in `src/content/{field,fields_list,pipeline}.rs`, `entries.rs`, `EntryForm.tsx` or the generic pages changes. Phase 5 checks exactly that with `git diff --stat`.
+
+**The exception: linked fields.** A field with no column of its own (`Tags`, Phase 10) can't be written with the entry's row, so it needed the core to learn a second kind of field: `field.rs` (`LinkedField`, `LinkedWrite`, `Decoding`), `fields_list.rs` (`add_linked`), `pipeline.rs` (links saved after the row in the row's transaction) and `schema.rs` plus `entries.rs` (the edit form loads linked values before it draws). That is a one-off cost. A second linked field, such as categories, adds a field file and a widget and changes none of those files. Column fields still change none of them.
+
+The rows of an image and text (`ImageTexts`, Phase 11) are a stated exception to that. They needed two hooks on linked fields, both empty by default: `rules_below` (rules at paths below the name) and `uses_media` (the entries that use a media file, which `media_entries.rs` adds to its list). `EntryForm.tsx` also passes each widget every error below its name. Giving Article the same rows (Phase 12) changed none of those files.
 
 ## 6. Publishing
 
@@ -459,25 +496,31 @@ pub trait Publishable: ContentType {
     fn published_at_column() -> Column<Self, Option<Timestamp>>;
 
     fn is_published(&self) -> bool {
-        *Self::status_column().get(self) == Status::Published
+        *Self::status_column().get(self) == Status::Published && !self.goes_live_later()
     }
 
     /// Unpublishing keeps `published_at`, so a once-published entry keeps its slug locked.
     fn was_published(&self) -> bool {
-        Self::published_at_column().get(self).is_some()
+        Self::published_at_column().get(self).is_some() && !self.goes_live_later()
     }
 
     fn published() -> Query<Self> {
-        Self::query().filter(Self::status_column().eq(Status::Published))
+        let published_at = Self::published_at_column();
+        Self::query()
+            .filter(Self::status_column().eq(Status::Published))
+            .filter(published_at.is_null() | published_at.le(Some(laravel::now().timestamp())))
     }
 }
 ```
 
-- `admin::entry_publication::{routes, store, destroy}::<M: Publishable>` replaces `article_publication`. `store` sets `Published` and sets `published_at` only when it is empty. `destroy` sets `Draft` and keeps `published_at`. It writes through `UpdateBuilder::set`, which Phase 1 verified (point 2 in Section 2). The `POST` and `DELETE {member}/publication` URIs stay the same.
-- Flash messages come from `M::LABEL`, such as `"{label} published."` and `"{label} unpublished. Its address stays reserved."`, so Article's wording doesn't change. The slug widget's hints use the lowercase label in the same way ("It locks when the page is first published.").
-- `Status` moves from `src/models/article.rs` to `src/content/publication.rs`. `crate::models` re-exports it, so `app::models::Status` keeps working in tests. Page stores it in the same kind of `status` text column, with a default of `draft`.
+- `admin::entry_publication::{routes, store, destroy}::<M: Publishable>` replaces `article_publication`. `store` sets `Published` and sets `published_at` only when it is empty. `destroy` sets `Draft` and keeps `published_at`, except for a scheduled entry, which was never live: its `published_at` is cleared. It writes through `UpdateBuilder::set`, which Phase 1 verified (point 2 in Section 2). The `POST` and `DELETE {member}/publication` URIs stay the same.
+- Flash messages come from `M::LABEL`, such as `"{label} published."` and `"{label} unpublished. Its address stays reserved."`, so Article's wording doesn't change. A type that sets `RESERVES_ADDRESS` to `false`, as Tag does, gets the message without its second sentence. The slug widget's hints use the lowercase label in the same way ("It locks when the page is first published.").
+- `Status` moves from `src/models/article.rs` to `src/content/publication.rs`. `crate::models` re-exports it, so `app::models::Status` keeps working in tests. Page stores it in the same kind of `status` text column, with a default of `draft`. Tag's column defaults to `published` (see below).
 - `ContentType::publication(&self) -> Option<Publication>` defaults to `None`. Without specialization there is no blanket impl, so each `Publishable` type overrides it in one line, and the generic Edit page reads `entry.publication` from it.
+- Scheduling is `status` `published` with a `published_at` in the future, so there is no extra column or job. Every public read must use `published()`. `store` takes an optional `publish_at`, which must be in the future. It is allowed only for types with `SCHEDULABLE` (Article and Page) and only for entries that have never been live, since a new time would overwrite the first-published one and unlock the slug. `Publication.status` is `draft`, `scheduled` or `published`.
 - Both types lock their slug with `Slug::locked_when(Self::was_published)`. Article's `is_slug_locked` from Phase 1 is removed.
+
+**Preview.** `GET /admin/{articles,pages}/{id}/preview` shows a signed-in editor the saved entry as visitors would see it, published or not. Each type's public handler and its preview share one `render` function and page component. The preview adds a `preview` prop, which `SiteLayout` draws as a bar, and the public header's `siteNav`, which admin addresses otherwise don't get. `ContentType::preview_url` (default `None`) gives the edit form its link.
 
 ## 7. Moving Article across without regressions
 
@@ -543,6 +586,8 @@ The writing-tests rules mean a new end-to-end test is only worth it for the edit
 | 4 | Rich-text profiles | One shared allowed set, with no per-field narrowing | 4.4, Section 8 (J) |
 | 5 | Field names in both the `#[model]` struct and `fields()` | Accepted, with no proc macro | 4.3, Section 8 (B, C) |
 | 6 | Revisions and edit history | Not on the roadmap for now | Non-goals |
+| 7 | Where does a tag live? | A separate Tags list: a `tags` table with its own admin screen at `/admin/tags` and an `article_tag` join table. Renaming a tag once changes it on every article. Typed words in a `jsonb` list were the smaller alternative and were not chosen. | 4.4, Section 5, Phase 10 |
+| 8 | What do the first repeating rows hold? | An image and plain text, on pages, and then on articles. Each row is in a table of its own, so deleting media clears the image from it. A configurable repeater was not chosen. | 4.4, Section 5, Phases 11 and 12 |
 
 No questions are open. If decision 6 changes, it should be revisited before Reference and Media land, because revisions would add a table per type or a shared snapshot table.
 
@@ -562,13 +607,16 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 | 7 | `Date` | The field and widget | Unit tests and one feature test on whichever type gets a date |
 | 8 | `Reference<T>` | The field, the combobox widget, the lazy options prop or search route, and batch loading for public pages | Feature tests for `exists` validation and the options endpoint; a query-count check on the public page |
 | 9 | Media | A separate design first: storage disk, upload resource, image sizes | Its own plan |
+| 10 | Tags | A `Tag` content type (`name`, unique ignoring case) with admin at `/admin/tags`; the `article_tag` join table with `position` and cascading foreign keys; linked fields in the core (4.4, Section 5); the `Tags` field and widget; `GET /admin/articles/tags?q=` for signed-in editors; `/articles?tag=` for published articles; tags linked on the article page; demo content. Out of scope: deleting or merging tags, tags on pages. | `tests/article_tags.rs`: tags save, change and clear; the limits are refused at the field; a rename reaches every article and its filtered list; a failed link save leaves the article unchanged; tags for three articles load in one query; drafts are never listed; guests can't read suggestions. The generated types and `scripts/check` pass. |
+| 11 | Rows of images and text on pages | The `page_image_texts` table; the `ImageTexts` linked field and widget; the two linked-field hooks and the form change (Section 5); the rows under the page body; demo content. Out of scope: rows on articles, a configurable repeater, formatted text, captions, image side or size, dragging. | `tests/page_image_texts.rs`: rows save, reorder and clear; deleting media keeps each row's text; a delete during a save refuses it; bad cells report in every row; a rows-only save moves `updated_at`; thirty rows take two queries. A browser check by keyboard and at desktop and phone widths. |
+| 12 | Rows of images and text on articles | The `article_image_texts` table; `ImageTexts` made to serve any type that implements `HasImageTexts`; the rows under the article body, before the related article; demo content. The article's own image is unchanged. Out of scope: the same as Phase 11, and changes to rows on pages. | `tests/article_image_texts.rs`: rows save, reorder, clear and show, and a rows-only save moves `updated_at`; deleting media keeps each row's text and names the article once; a delete during a save refuses it; thirty rows take two queries. A browser check by keyboard and at desktop and phone widths. |
 
 ### What Phase 3 built differently
 
 - **The admin home.** `entries::routes::<M>(route, index)` takes the index handler. Article passes `admin::home`, the concrete `#[laravel::auth::page(home)]` wrapper from Section 2 point 1; other types pass `entries::index::<M>`. The same wrapper is the default target of `Redirect::intended` after sign-in.
 - **Part of Phase 4 came forward.** The generic Edit page can't name Article, so Phase 3 added `ContentType::publication()` (default `None`, Article overrides it), the `Publication` props type, `ContentType::public_url()`, and `PublicationControls` and `StatusBadge` taking their URL and status from props (`ArticleStatus` became the generated `PublicationStatus`). Phase 4 still adds `Publishable`, moves `Status` and replaces `article_publication` with the generic sub-resource.
 - **`ContentType` grew** `LABEL`, `PLURAL`, `ADMIN_PATH`, `CREATED_MESSAGE` and `UPDATED_MESSAGE` as in 4.3, plus `admin_index()` (the index query and its order, in place of `query()` or `admin_order`), `title()` and `updated_at()` for the index rows. `PUBLIC_PATH` wasn't needed: `public_url()` and the slug's `prefix` cover it.
-- **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
+- **Props.** Admin pages get a `contentType` prop (`label`, `plural`, `adminPath`, `createLabel`), and `entry` carries `publicUrl` and `publication`. `adminNav` is shared only with signed-in users. The additions are optional fields, so `SCHEMA_VERSION` stays 1.
 - **One more test edit** than Section 7 lists: `tests/sessions.rs` asserted the `Admin/Articles/Index` component.
 
 ### What Phase 4 built differently
@@ -578,11 +626,64 @@ Each phase is one PR off `main`. `scripts/check` passes before every merge.
 - **Flash messages come from `LABEL`** ("Article published.", "Article unpublished. Its address stays reserved."). The slug hints are still written out in Article's `Slug` builder, not derived from `LABEL`.
 - **The public article pages still filter on `Article::status` directly.** `Publishable::published()` has only its own test until Page's public page (Phase 6) uses it.
 
+### What Phase 5 built differently
+
+- **Page needed no core changes.** None of the files Section 5 lists changed. The additions are the `Boolean` field and widget, `Slug::reserved`, and Page's own model, migration and routes.
+- **The route walk skips names that can't be slugs.** The framework registers `/_workflow/resume`, so `reserved_slugs_cover_every_top_level_route` checks only slug-shaped first segments. Its third check, that every `RESERVED` entry is slug-shaped, is a test of its own.
+- **`show_in_nav` is a `#[default]` column**, so factories and `create!` can leave it out. `Boolean` has no `.initial(..)`: it starts as `false`.
+- **One existing test changed.** `tests/sessions.rs` lists the whole admin nav, which now includes Pages.
+
 If Phase 5 shows that Page needed core changes beyond a new field or field option, stop and reassess. Either fix the seam, or fall back to option D before adding more field types.
+
+### What Phase 6 built differently
+
+- **`public_value` returns a `Result`**, as `admin_value` does, and so does `Fields::public_values`.
+- **`public_values` includes every field.** Page's props carry `show_in_nav`, which `Pages/Show` ignores. A type with a field visitors shouldn't see can't use the helper as it is.
+- **Article's public handlers query `Article::published()`.** Their props don't change.
+- **The slug message's example is a `Slug::example(..)` option.** Without it the message names no example.
+
+### What Phase 7 built differently
+
+- **The article page changed.** Article's `updated_on` is its first optional date, so `articles::show` sends an `updatedOn` prop beside `bodyHtml` (4.7 expected no change to this handler). The index doesn't send it.
+- **An emptied date** reaches the server as `null` from the widget, or `""` from other clients. `Date::optional` stores both as no date.
+
+### What Phase 8 built differently
+
+- **The first reference is an article's related article.** The field is `Reference<M, T>` on `Option<u64>`; there is no required form yet. Its rule is `Rule::exists_in` on the target's key, and `check` rejects the entry itself.
+- **Targets implement `Referenceable`**, a `ContentType` with a `u64` key. Its `title_column()`, on `ContentType` itself, is the column editors search, both here and in the admin lists. A type that sets `SEARCHES_TEXT` also has its text searched in its admin list (`src/content/search.rs`). Its options route, `admin::entry_options::routes::<T>`, is registered per target type.
+- **The options route also takes `?id=`**, because the form stores only an id and the widget needs that entry's title. It lists drafts, returns at most 20 matches by title, and `ReferenceConfig` carries `excludedId` so an entry isn't offered to itself.
+- **Public links come from `published_targets`, not `public_value`.** It takes a slice of entries and runs one query. It requires a `Publishable` target, and `Reference::public_value` is `null`, so `public_values` never names a draft.
+
+### What Phase 10 built differently
+
+- **The core changed in more files than the plan named.** Besides `field.rs`, `pipeline.rs` and `entries.rs`, `fields_list.rs` gained `add_linked` and `schema.rs` made `Fields::entry` async so it can load linked values. Every column field is now wrapped in `Columned` when added, because one blanket `impl AnyField for F: Field` can't sit beside the linked one.
+- **`Decoded::create` and `Decoded::update` now run the write.** They returned a builder to await. They opened a transaction only when the type had a linked field; `update` now always opens one (Section 4.6).
+- **The tag list is limited and cleaned in the field**, not in the widget alone: `normalize` collapses spaces and drops blanks and case-only repeats, and one rule refuses more than 10 tags, a tag over 50 characters or a value that isn't a list of text.
+- **Saving matches names to tags ignoring capitals.** A name that differs from an existing tag only in capitals links that tag and keeps its spelling. The unique index is on `lower(name)`, which the schema builder can't express, so the migration adds it with one raw statement. `Text::unique_ignoring_case` is the matching rule, and it ignores the entry being edited.
+- **A tag that exists is saved by its id.** The edit form and the suggestions hold `{ id, name }`, so a form opened before a rename links the same tag and then shows its new name. Saving by name alone would bring the old tag back, and the stale-save check can't catch it: a rename doesn't change the article, so it leaves `updated_at`, the feed and the admin list as they are. Only a name the editor typed is matched by name.
+- **A tag with no articles stays.** Clearing an article's tags removes links only; Tags has no delete yet.
+- **`/articles?tag=` compares ignoring capitals**, so a link survives a rename of capitals only. A rename to another word changes the address, and the old address lists nothing.
+- **Public handlers load tags with `published_tag_names`**, one query for any number of articles, and `Fields::public_values` shows `null` for a linked field, as it does for a reference.
+
+### Unpublishing tags
+
+- **A tag starts published.** `Tag` implements `Publishable`, but it has no draft step: the `status` column defaults to `published` and `published_at` to the current time, so the Tags screen and an article's tag box need no code for it. The migration dates the tags that already existed from their `created_at`. A tag can't be scheduled, so its public reads filter on `status` alone.
+- **Unpublishing hides a tag from visitors and keeps its links.** Article pages load tags with `published_tag_names`, and `/articles?tag=` lists nothing for an unpublished tag, as for an unknown one. The articles themselves stay published.
+- **The article form shows every tag**, through `stored_tags`, because saving writes back what the form holds. Suggestions leave unpublished tags out. Typing the name of one links it and leaves it unpublished.
+
+### What Phase 11 built differently
+
+- **Blank rows are dropped in `decode`, not in `normalize`.** Dropping them before the rules ran would renumber the rows, and an error would show on the wrong one in the editor. So a blank row counts toward the limit of 30.
+- **The media widget was split.** `MediaWidget.tsx` exports `useMediaLibrary` and `ImagePicker`, so that all the rows share one read of the library.
+
+### What Phase 12 built differently
+
+- **One field serves both types.** A type implements `HasImageTexts` and its row model `ImageTextRow`, so the field, the public query and the public component (`ImageTextRows.tsx`) are written once. Each type keeps a table of its own, with a real foreign key to its entry.
+- **The editor's limit message names the type**, from a new `holder` setting of the widget.
 
 **Phase 2 notes.** Where the build differs from the sections above, and what the later phases pick up:
 
 - Article's Edit page keeps its `article` prop next to `fields` and `entry`, for `StatusBadge`, `PublicationControls` and the unchanged `equals("article.slug", ..)` assertion. Phase 3 drops it with the listed test edit, and Phase 4 replaces it with `entry.publication`.
 - The slug's prefix and hints are `Slug` builder options (`.prefix("/articles/")`, `.hint(..)`, `.locked_hint(..)`), not `M::PUBLIC_PATH` and the lowercase label. A required `PUBLIC_PATH` const would have meant editing the drift test's fixture type in this phase. Phase 3 adds `PUBLIC_PATH` with the `contentType` prop and can default the prefix from it; Phase 4 can derive the hints from `LABEL`.
 - `contentType` and `publication` are not sent yet; they arrive with the generic pages (Phase 3) and `Publishable` (Phase 4).
-- `Text` has no `.multiline()` yet, so `TextConfig` is just `{ maxLength }`, and the text input sets `maxlength` from it.
+- `Text` had no `.multiline()` until the article summary needed it. `TextConfig` is `{ maxLength, multiline }`, and the input or textarea sets `maxlength` from it.

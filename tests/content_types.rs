@@ -1,9 +1,9 @@
 use app::content::fields::{Slug, Text};
-use app::content::{ContentType, Fields};
-use app::models::Article;
+use app::content::{ContentType, Fields, State};
+use app::models::{Article, Page, Tag, User};
 use app::support::RichText;
 use laravel::db::{self, Builder};
-use laravel::model::model;
+use laravel::model::{Column, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
@@ -12,12 +12,32 @@ async fn every_content_type_matches_its_table(_app: Application) -> laravel::Res
     let mut problems = Vec::new();
 
     problems.extend(mismatches::<Article>().await?);
+    problems.extend(mismatches::<Page>().await?);
+    problems.extend(mismatches::<Tag>().await?);
 
     assert!(
         problems.is_empty(),
         "content types and tables disagree:\n{}",
         problems.join("\n")
     );
+    Ok(())
+}
+
+// SEYM-49 ticket 7: `?status=` filters every type that publishes.
+#[laravel::test]
+async fn content_types_that_publish_can_be_filtered(_app: Application) -> laravel::Result<()> {
+    fn check<M: ContentType>(entry: &M) {
+        assert_eq!(
+            M::status_is(State::Draft).is_some(),
+            entry.publication().is_some(),
+            "{}: `status_is` and `publication` disagree on whether it publishes",
+            M::LABEL
+        );
+    }
+
+    check(&Article::factory().create().await?);
+    check(&Page::factory().create().await?);
+    check(&Tag::factory().create().await?);
     Ok(())
 }
 
@@ -51,12 +71,16 @@ impl ContentType for Drifted {
         Self::query()
     }
 
+    fn title_column() -> Column<Self, String> {
+        Self::slug
+    }
+
     fn title(&self) -> &str {
         self.title.as_deref().unwrap_or_default()
     }
 
-    fn updated_at(&self) -> Timestamp {
-        self.updated_at
+    fn updated_at_column() -> Column<Self, Timestamp> {
+        Self::updated_at
     }
 }
 
@@ -81,6 +105,25 @@ async fn the_table_check_reports_each_kind_of_drift(_app: Application) -> larave
     Ok(())
 }
 
+// Issue #68: a new tag is saved at once, so its button must not say it saves a draft.
+#[laravel::test]
+async fn each_new_form_names_what_its_save_does(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for (url, label) in [
+        ("/admin/articles/create", "Save draft"),
+        ("/admin/pages/create", "Save draft"),
+        ("/admin/tags/create", "Save"),
+    ] {
+        app.get(url)
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("contentType.createLabel", label);
+    }
+    Ok(())
+}
+
 /// What is wrong between `M`'s fields, its model and its table, one line per problem.
 async fn mismatches<M: ContentType>() -> laravel::Result<Vec<String>> {
     let table = M::META.table;
@@ -90,7 +133,8 @@ async fn mismatches<M: ContentType>() -> laravel::Result<Vec<String>> {
     let fields = M::fields();
     let mut problems = Vec::new();
 
-    for field in fields.iter() {
+    // A linked field has no column; its own tests cover its tables.
+    for field in fields.iter().filter(|field| !field.is_linked()) {
         let name = field.name();
         match columns.iter().find(|column| column.name == name) {
             None => problems.push(format!("{table}.{name}: the field's column is missing from the table")),

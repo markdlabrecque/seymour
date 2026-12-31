@@ -1,4 +1,9 @@
 pub mod admin;
 pub mod articles;
+pub mod feed;
+pub mod home;
+pub mod pages;
+pub mod robots;
+pub mod search;
 pub mod sessions;
-pub mod welcome;
+pub mod sitemap;

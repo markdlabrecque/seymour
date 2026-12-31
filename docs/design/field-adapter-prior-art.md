@@ -31,7 +31,7 @@ An admin panel for both Laravel Go and Laravel Rust, built on a shared protocol.
 6. **Two `Fields` hooks:** `normalize` can stay as it is. A later `Slug::derive_from(title)` would fill the slug from the title on create.
 7. **Missing widgets (§4.6):** the registry is already checked at compile time, but at runtime it could show "Unknown field kind X" rather than throwing.
 8. **Lifecycle events (Phase 4, Publishable):** halogen fires `RecordCreated`, `RecordUpdated` and `RecordDeleted` with before and after values, after the commit. That is worth copying if publishing ever needs listeners, or if revisions come back.
-9. **Later, for concurrent edits:** halogen locks the row and compares `updated_at` to refuse a save made from a stale page. This isn't needed now, but note it for when multiple editors are common.
+9. **For concurrent edits:** halogen locks the row and compares `updated_at` to refuse a save made from a stale page. Adopted for one editor with several windows (field-adapter.md, Section 4.6).
 
 ## Things to avoid
 - Larakit's string keys and read closures. They lose the typed `Column` safety the design depends on.

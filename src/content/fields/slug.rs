@@ -11,7 +11,8 @@ use super::text::trim;
 use crate::content::{ContentType, Field, FieldConfig, FieldError};
 
 const MAX_LENGTH: usize = 255;
-const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens, like my-first-article.";
+const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens.";
+const RESERVED_MESSAGE: &str = "This address is used by the site. Choose another.";
 
 /// The part of an entry's address that names it, such as `my-first-article`.
 ///
@@ -20,7 +21,10 @@ const SHAPE_MESSAGE: &str = "Use lowercase letters, numbers and single hyphens, 
 pub struct Slug<M, V> {
     column: Column<M, V>,
     label: &'static str,
+    example: Option<&'static str>,
+    source: Option<&'static str>,
     unique: bool,
+    reserved: &'static [&'static str],
     locked_when: Option<fn(&M) -> bool>,
     locked_message: &'static str,
     prefix: &'static str,
@@ -34,7 +38,10 @@ impl<M, V: SlugColumn> Slug<M, V> {
         Self {
             column,
             label,
+            example: None,
+            source: None,
             unique: false,
+            reserved: &[],
             locked_when: None,
             locked_message: "This can't change any more.",
             prefix: "/",
@@ -43,10 +50,32 @@ impl<M, V: SlugColumn> Slug<M, V> {
         }
     }
 
+    /// A well-formed slug for the message a badly formed one gets, such as `about-us`.
+    #[must_use]
+    pub fn example(mut self, example: &'static str) -> Self {
+        self.example = Some(example);
+        self
+    }
+
+    /// The column whose text a new entry's form turns into the slug until the editor types one.
+    #[must_use]
+    pub fn from<T>(mut self, source: Column<M, T>) -> Self {
+        self.source = Some(source.name());
+        self
+    }
+
     /// Rejects a slug that another row of the table already has.
     #[must_use]
     pub fn unique(mut self) -> Self {
         self.unique = true;
+        self
+    }
+
+    /// Rejects the names in `reserved`, for entries whose address the site's own routes and files
+    /// would otherwise take.
+    #[must_use]
+    pub fn reserved(mut self, reserved: &'static [&'static str]) -> Self {
+        self.reserved = reserved;
         self
     }
 
@@ -84,6 +113,13 @@ impl<M, V: SlugColumn> Slug<M, V> {
         self
     }
 
+    fn shape_message(&self) -> String {
+        match self.example {
+            Some(example) => format!("{}, like {example}.", SHAPE_MESSAGE.trim_end_matches('.')),
+            None => SHAPE_MESSAGE.to_owned(),
+        }
+    }
+
     fn is_locked(&self, entry: Option<&M>) -> bool {
         entry
             .zip(self.locked_when)
@@ -101,6 +137,8 @@ pub struct SlugConfig {
     pub locked: bool,
     pub hint: &'static str,
     pub locked_hint: &'static str,
+    /// The name of the field a new entry's slug is filled from.
+    pub source: Option<&'static str>,
 }
 
 impl FieldConfig for SlugConfig {
@@ -138,6 +176,7 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
             locked: self.is_locked(entry),
             hint: self.hint,
             locked_hint: self.locked_hint,
+            source: self.source,
         }
     }
 
@@ -152,8 +191,11 @@ impl<M: ContentType, V: SlugColumn> Field<M> for Slug<M, V> {
         let mut rules = vec![
             Rule::string(),
             Rule::max_length(MAX_LENGTH),
-            Rule::custom(SlugShape).message(SHAPE_MESSAGE),
+            Rule::custom(SlugShape).message(self.shape_message()),
         ];
+        if !self.reserved.is_empty() {
+            rules.push(Rule::not_one_of(self.reserved.iter().copied()).message(RESERVED_MESSAGE));
+        }
         if self.unique {
             let unique = Rule::unique(self.column).ignore_column(M::META.key.name());
             rules.push(match entry.and_then(key_of) {
@@ -242,7 +284,7 @@ mod tests {
 
     use super::*;
     use crate::content::Status;
-    use crate::models::Article;
+    use crate::models::{Article, Page};
     use crate::support::RichText;
 
     // `#[model]` has no in-memory constructor, so the literal fills its hidden connection too...
@@ -251,11 +293,16 @@ mod tests {
             id: 1,
             title: "Hello".to_owned(),
             slug: "hello".to_owned(),
+            summary: None,
             body: RichText::paragraph("Hi"),
+            related_article_id: None,
+            image_id: None,
             status: Status::Draft,
             published_at,
+            updated_on: None,
             created_at: Timestamp::UNIX_EPOCH,
             updated_at: Timestamp::UNIX_EPOCH,
+            image_texts: laravel::model::HasMany::default(),
             __connection: __Connection::default(),
         }
     }
@@ -292,6 +339,18 @@ mod tests {
         for bad in ["", "-a", "a-", "a--b", "Hello", "has space", "ünïcode", "a_b", "a.b"] {
             assert!(!is_slug(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_shape_message_has_an_example_only_when_given_one() {
+        assert_eq!(
+            slug().shape_message(),
+            "Use lowercase letters, numbers and single hyphens."
+        );
+        assert_eq!(
+            slug().example("about-us").shape_message(),
+            "Use lowercase letters, numbers and single hyphens, like about-us."
+        );
     }
 
     #[test]
@@ -343,8 +402,23 @@ mod tests {
                 locked: false,
                 hint: "Pick one.",
                 locked_hint: "Fixed.",
+                source: None,
             }
         );
+    }
+
+    // Ticket 6 of SEYM-49's plan (issue #67): a new article or page fills its slug from its title.
+    #[test]
+    fn articles_and_pages_fill_their_slug_from_the_title() -> laravel::Result<()> {
+        for schema in [Article::fields().schema(None)?, Page::fields().schema(None)?] {
+            let slug = schema
+                .iter()
+                .find(|field| field.name == "slug")
+                .map(|field| &field.config);
+
+            assert_eq!(slug.map(|config| &config["source"]), Some(&json!("title")));
+        }
+        Ok(())
     }
 
     #[test]
