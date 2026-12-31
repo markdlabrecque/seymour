@@ -18,7 +18,7 @@ tracker:
 worktree:
     # root: ~/worktrees/my-project   # default: <this folder>-worktrees next to it; ~ is your home folder
     # npm refuses any Node but the one pinned in package.json devEngines; the default shell has another.
-    setup: 'PATH="$HOME/.nvm/versions/node/v26.14.0/bin:$PATH" npm ci'
+    setup: 'PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH" npm ci'
     # teardown: "./scripts/wt-teardown.sh"
 
 branch_prefix: inflow
@@ -27,7 +27,7 @@ branch_prefix: inflow
 # scripts/check is what AGENTS.md requires before every commit and what CI runs. A worktree has no .env,
 # so DATABASE_URL points the tests at the seymour-postgres container (`docker compose up -d --wait`).
 gates:
-    check: 'PATH="$HOME/.nvm/versions/node/v26.14.0/bin:$PATH" DATABASE_URL=postgres://postgres:password@127.0.0.1:5433/laravel scripts/check'
+    check: 'PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH" DATABASE_URL=postgres://postgres:password@127.0.0.1:5433/laravel scripts/check'
 
 start: implement
 
