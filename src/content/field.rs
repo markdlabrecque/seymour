@@ -93,6 +93,16 @@ pub trait Field<M: ContentType>: Send + Sync + 'static {
         Ok(())
     }
 
+    /// What `value` means to a reader, used both to compare a live entry with its held edits and
+    /// to show them. It must only read, never write.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a query fails.
+    fn shown(&self, value: Value) -> impl Future<Output = laravel::Result<Value>> + Send {
+        ready(Ok(value))
+    }
+
     /// Takes out of a submitted value whatever it names that has been deleted since, and names
     /// each one.
     fn prune(&self, _value: &mut Value) -> impl Future<Output = laravel::Result<Vec<String>>> + Send {
@@ -141,6 +151,15 @@ pub trait LinkedField<M: ContentType>: Send + Sync + 'static {
     /// Adds rules at paths below the name, such as `image_texts.1.text`, for a value made of parts.
     fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
         rules
+    }
+
+    /// [`Field::shown`] for a linked value.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a query fails.
+    fn shown(&self, value: Value) -> impl Future<Output = laravel::Result<Value>> + Send {
+        ready(Ok(value))
     }
 
     /// [`Field::prune`] for a linked value.
@@ -257,6 +276,9 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     /// [`Field::prune`] or [`LinkedField::prune`].
     fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>>;
 
+    /// [`Field::shown`] or [`LinkedField::shown`].
+    fn shown(&self, value: Value) -> BoxFuture<'_, laravel::Result<Value>>;
+
     /// A linked field's [`LinkedField::rules_below`].
     fn rules_below(&self, rules: Rules, _value: &Value) -> Rules {
         rules
@@ -356,6 +378,10 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for Columned<F> {
         Box::pin(Field::prune(&self.0, value))
     }
 
+    fn shown(&self, value: Value) -> BoxFuture<'_, laravel::Result<Value>> {
+        Box::pin(Field::shown(&self.0, value))
+    }
+
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError> {
         let value = Field::decode(&self.0, value)?;
         self.0.check(&value, entry)?;
@@ -447,6 +473,10 @@ impl<M: ContentType, F: LinkedField<M>> AnyField<M> for Linked<F> {
 
     fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>> {
         Box::pin(self.0.prune(value))
+    }
+
+    fn shown(&self, value: Value) -> BoxFuture<'_, laravel::Result<Value>> {
+        Box::pin(self.0.shown(value))
     }
 
     fn is_linked(&self) -> bool {

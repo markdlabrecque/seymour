@@ -6,7 +6,7 @@ use laravel::validation::{DatabaseRules, Rule, Rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::media::{LIBRARY_URL, PublicImage, deleted_media, public_images};
+use super::media::{LIBRARY_URL, PublicImage, deleted_media, public_images, public_images_by_id};
 use super::text::trim;
 use crate::content::{BoxFuture, ContentType, FieldConfig, FieldError, LinkedField, LinkedWrite};
 use crate::models::Media;
@@ -159,6 +159,22 @@ impl<M: HasImageTexts> LinkedField<M> for ImageTexts {
         }
 
         Ok(Box::new(Rows(rows)))
+    }
+
+    /// The rows with an image or text, each image as a public page shows it.
+    async fn shown(&self, value: Value) -> laravel::Result<Value> {
+        let Value::Array(rows) = value else {
+            return Ok(value);
+        };
+        let image = |row: &Value| row.get("image_id").and_then(Value::as_u64);
+        let text = |row: &Value| row.get("text").and_then(Value::as_str).map(str::to_owned);
+        let images = public_images_by_id(rows.iter().filter_map(image).collect()).await?;
+        let shown = rows
+            .iter()
+            .filter(|row| image(row).is_some() || text(row).is_some())
+            .map(|row| json!({ "image": image(row).and_then(|id| images.get(&id)), "text": text(row) }))
+            .collect();
+        Ok(Value::Array(shown))
     }
 
     async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {

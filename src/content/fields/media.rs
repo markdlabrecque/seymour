@@ -85,6 +85,15 @@ impl<M: ContentType> Field<M> for MediaField<M> {
         serde_json::from_value(value).map_err(|_| FieldError::invalid(self.label))
     }
 
+    async fn shown(&self, value: Value) -> laravel::Result<Value> {
+        let id = value.as_u64();
+        let mut images = public_images_by_id(id.into_iter().collect()).await?;
+        Ok(match id.and_then(|id| images.remove(&id)) {
+            Some(image) => serde_json::to_value(image)?,
+            None => Value::Null,
+        })
+    }
+
     async fn prune(&self, value: &mut Value) -> laravel::Result<Vec<String>> {
         let ids: Vec<u64> = value.as_u64().into_iter().collect();
         if deleted_media(ids).await?.is_empty() {

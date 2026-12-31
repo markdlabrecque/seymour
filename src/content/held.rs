@@ -4,11 +4,12 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::ContentType;
 use super::fields_list::Fields;
 use super::versions::{self, Saver};
+use super::{AnyField, ContentType};
 use crate::models::{HeldEdit, VersionKind};
 
 /// What a form opened on `entry` now is a copy of: the last change to the entry or to its held
@@ -35,6 +36,23 @@ pub(super) async fn lock_as_seen<M: ContentType>(entry: &mut M, seen: Timestamp)
     Ok(held)
 }
 
+/// What a form value means, so that empty and missing compare equal.
+async fn shown<M: ContentType>(field: &dyn AnyField<M>, value: Option<&Value>) -> laravel::Result<Value> {
+    let mut value = value
+        .filter(|value| !value.is_null())
+        .cloned()
+        .unwrap_or_else(|| field.initial());
+    field.normalize(&mut value);
+    let value = field.shown(value).await?;
+    let empty = match &value {
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    };
+    Ok(if empty { Value::Null } else { value })
+}
+
 fn newest<M: ContentType>(entry: &M, held: Option<&HeldEdit>) -> Timestamp {
     held.map_or_else(|| entry.updated_at(), |held| held.updated_at.max(entry.updated_at()))
 }
@@ -47,7 +65,57 @@ pub struct Overlay {
     pub held: Option<HeldEdit>,
 }
 
+/// A field whose meaning publishing the held copy would change.
+#[derive(Debug, Serialize)]
+pub struct Change {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub kind: &'static str,
+    pub live: Value,
+    pub held: Value,
+}
+
+/// What publishing an entry's held copy would change, field by field in form order.
+pub struct Changes {
+    pub changes: Vec<Change>,
+    /// What the held copy named that has been deleted since, and so was left out.
+    pub gone: Vec<String>,
+}
+
 impl<M: ContentType> Fields<M> {
+    /// What publishing `entry`'s held copy would change, or `None` when it has none. The held
+    /// values are not validated, so a copy that no longer passes still shows. Nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a query fails or a value can't be serialized.
+    pub async fn changes(entry: &M) -> laravel::Result<Option<Changes>> {
+        let fields = M::fields();
+        let live = fields.entry(entry).await?.values;
+        let overlay = Self::overlay(entry, live.clone()).await?;
+        if overlay.held.is_none() {
+            return Ok(None);
+        }
+        let mut changes = Vec::new();
+        for field in fields.iter() {
+            let before = shown(field, live.get(field.name())).await?;
+            let after = shown(field, overlay.values.get(field.name())).await?;
+            if before != after {
+                changes.push(Change {
+                    name: field.name(),
+                    label: field.label(),
+                    kind: field.kind(),
+                    live: before,
+                    held: after,
+                });
+            }
+        }
+        Ok(Some(Changes {
+            changes,
+            gone: overlay.gone,
+        }))
+    }
+
     /// Validates `input` as [`save`](Self::save) does, then holds it for `entry` in place of any
     /// earlier copy, and keeps a version of the form for `user_id`. The entry and everything that hangs
     /// off it stay as they are.
