@@ -3800,6 +3800,7 @@ dependencies = [
  "mimalloc",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
  "ts-rs",
 ]
