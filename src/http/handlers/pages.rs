@@ -35,22 +35,28 @@ pub async fn show(auth: Auth<User>, request: Request) -> laravel::Result<Inertia
 
 /// The page as visitors see it. It doesn't check the status; the caller decides who may see it.
 pub async fn render(page: &Page) -> laravel::Result<InertiaPage> {
+    draw(page, serde_json::to_value(public_image_texts(page).await?)?).await
+}
+
+/// [`render`] with the rows given, for a page that isn't what is stored.
+pub async fn draw(page: &Page, image_texts: Value) -> laravel::Result<InertiaPage> {
     head::merge(page);
 
-    Ok(inertia::render("Pages/Show", public_props(page).await?))
+    Ok(inertia::render("Pages/Show", props_with(page, image_texts).await?))
 }
 
 /// The props that draw a page's content.
 pub async fn public_props(page: &Page) -> laravel::Result<Map<String, Value>> {
+    props_with(page, serde_json::to_value(public_image_texts(page).await?)?).await
+}
+
+async fn props_with(page: &Page, image_texts: Value) -> laravel::Result<Map<String, Value>> {
     let mut values = Page::fields().public_values(page)?;
     values.insert(
         Page::body.name().to_owned(),
         Value::String(public_body_html(&page.body).await?),
     );
-    values.insert(
-        "image_texts".to_owned(),
-        serde_json::to_value(public_image_texts(page).await?)?,
-    );
+    values.insert("image_texts".to_owned(), image_texts);
     Ok(values)
 }
 

@@ -16,9 +16,11 @@ interface Props {
     held: boolean;
     /** What the held edits named that has been deleted since. */
     leftOut: string[];
+    /** The entry's earlier versions; null for a type that keeps none. */
+    historyUrl: string | null;
 }
 
-export default function Edit({ contentType, schemaVersion, fields, entry, held, leftOut }: Props) {
+export default function Edit({ contentType, schemaVersion, fields, entry, held, leftOut, historyUrl }: Props) {
     const form = useEntryForm(fields, entry);
     const url = `${contentType.adminPath}/${entry.id}`;
     // Not read from the props at each save: a refused save brings newer props with it, and those
@@ -35,6 +37,11 @@ export default function Edit({ contentType, schemaVersion, fields, entry, held, 
                 <div className="flex flex-wrap items-center gap-3">
                     <h1 className="text-2xl font-semibold tracking-tight">Edit {contentType.label.toLowerCase()}</h1>
                     {entry.publication && <StatusBadge status={entry.publication.status} />}
+                    {historyUrl && (
+                        <Link href={historyUrl} className="text-sm text-ink/80 underline underline-offset-4">
+                            History
+                        </Link>
+                    )}
                 </div>
                 {entry.publication && (
                     <PublicationControls

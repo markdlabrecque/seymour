@@ -12,7 +12,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::entry_held_edit;
+use super::{entry_held_edit, entry_versions};
 use crate::content::search::{self, Segment};
 use crate::content::{self, ContentType, ContentTypeProps, Fields, Publication, SCHEMA_VERSION, Saver, State};
 use crate::models::{HeldEdit, User, VersionKind};
@@ -173,6 +173,7 @@ pub async fn store<M: ContentType>(
 }
 
 pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Page> {
+    let history_url = M::KEEPS_VERSIONS.then(|| entry_versions::history_url(&entry));
     let fields = M::fields();
     let schema = fields.schema(Some(&entry))?;
     let mut entry_props = fields.entry(&entry).await?;
@@ -189,6 +190,7 @@ pub async fn edit<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Pag
             entry => entry_props,
             held => overlay.held.is_some(),
             leftOut => overlay.gone,
+            historyUrl => history_url,
         },
     ))
 }

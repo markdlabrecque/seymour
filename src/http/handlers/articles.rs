@@ -5,6 +5,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::content::fields::{
     PublicImage, public_body_html, public_image_texts, public_images, published_tag_names, published_targets,
@@ -128,6 +129,17 @@ pub async fn show(auth: Auth<User>, Params(slug): Params<String>) -> laravel::Re
 
 /// The article as visitors see it. It doesn't check the status; the caller decides who may see it.
 pub async fn render(article: Article) -> laravel::Result<Page> {
+    let tags = published_tag_names(&[article.id])
+        .await?
+        .remove(&article.id)
+        .unwrap_or_default();
+    let image_texts = serde_json::to_value(public_image_texts(&article).await?)?;
+
+    draw(article, tags, image_texts).await
+}
+
+/// [`render`] with the tags and the rows given, for an article that isn't what is stored.
+pub async fn draw(article: Article, tags: Vec<String>, image_texts: Value) -> laravel::Result<Page> {
     let related = published_targets::<_, Article>(std::slice::from_ref(&article), Article::related_article_id)
         .await?
         .pop()
@@ -146,12 +158,7 @@ pub async fn render(article: Article) -> laravel::Result<Page> {
         head::merge(Head::new().og_image(preview));
     }
 
-    let image_texts = public_image_texts(&article).await?;
     let body_html = public_body_html(&article.body).await?;
-    let tags = published_tag_names(&[article.id])
-        .await?
-        .remove(&article.id)
-        .unwrap_or_default();
 
     Ok(inertia::render(
         "Articles/Show",
