@@ -401,6 +401,18 @@ pub async fn published_tag_names(article_ids: &[u64]) -> laravel::Result<HashMap
         .collect())
 }
 
+/// The names visitors see among tags as [`LinkedField::shown`] lists them.
+#[must_use]
+pub fn published_names(shown: &Value) -> Vec<String> {
+    shown
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|tag| tag["published"] == true)
+        .filter_map(|tag| tag["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 async fn tags_by_article(article_ids: &[u64], statuses: &[Status]) -> laravel::Result<HashMap<u64, Vec<StoredTag>>> {
     let mut tags: HashMap<u64, Vec<StoredTag>> = HashMap::new();
     if article_ids.is_empty() {

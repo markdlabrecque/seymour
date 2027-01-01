@@ -273,6 +273,14 @@ pub trait AnyField<M: ContentType>: Send + Sync {
     /// Returns the field's [`FieldError`] when decoding or a check fails.
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError>;
 
+    /// Puts an earlier version's value into `entry` in memory, with no rule or check run. A linked
+    /// field has no place in the entry, so it only reports whether the value has its shape.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field's [`FieldError`] when the value doesn't fit the field.
+    fn place(&self, value: Value, entry: &mut M) -> Result<(), FieldError>;
+
     /// [`Field::prune`] or [`LinkedField::prune`].
     fn prune<'a>(&'a self, value: &'a mut Value) -> BoxFuture<'a, laravel::Result<Vec<String>>>;
 
@@ -382,6 +390,11 @@ impl<M: ContentType, F: Field<M>> AnyField<M> for Columned<F> {
         Box::pin(Field::shown(&self.0, value))
     }
 
+    fn place(&self, value: Value, entry: &mut M) -> Result<(), FieldError> {
+        *self.0.column().__get_mut(entry) = Field::decode(&self.0, value)?;
+        Ok(())
+    }
+
     fn decode(&self, value: Value, entry: Option<&M>) -> Result<Decoding<M>, FieldError> {
         let value = Field::decode(&self.0, value)?;
         self.0.check(&value, entry)?;
@@ -453,6 +466,10 @@ impl<M: ContentType, F: LinkedField<M>> AnyField<M> for Linked<F> {
     /// public handler didn't choose to load.
     fn public_value(&self, _entry: &M) -> serde_json::Result<Value> {
         Ok(Value::Null)
+    }
+
+    fn place(&self, value: Value, _entry: &mut M) -> Result<(), FieldError> {
+        self.0.decode(value).map(drop)
     }
 
     fn decode(&self, value: Value, _entry: Option<&M>) -> Result<Decoding<M>, FieldError> {

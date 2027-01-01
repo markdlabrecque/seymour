@@ -14,15 +14,18 @@ pub mod account;
 pub mod account_accent;
 pub mod article_preview;
 pub mod article_tags;
+pub mod article_version;
 pub mod entries;
 pub mod entry_held_edit;
 pub mod entry_options;
 pub mod entry_preview_link;
 pub mod entry_publication;
+pub mod entry_versions;
 pub mod media;
 pub mod media_entries;
 pub mod page_menu;
 pub mod page_preview;
+pub mod page_version;
 pub mod settings;
 
 /// Where editors land after signing in: the article list.

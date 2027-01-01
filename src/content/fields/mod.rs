@@ -17,5 +17,7 @@ pub use self::media::{MediaConfig, MediaField, PublicImage, public_images, publi
 pub use self::reference::{Link, Reference, ReferenceConfig, Referenceable, published_targets};
 pub use self::rich_text::{RichTextColumn, RichTextConfig, RichTextField, public_body_html};
 pub use self::slug::{Slug, SlugColumn, SlugConfig, is_slug};
-pub use self::tags::{MAX_TAGS, StoredTag, Tags, TagsConfig, published_tag_names, stored_tags, suggestions};
+pub use self::tags::{
+    MAX_TAGS, StoredTag, Tags, TagsConfig, published_names, published_tag_names, stored_tags, suggestions,
+};
 pub use self::text::{OptionalText, RequiredText, Text, TextColumn, TextConfig};

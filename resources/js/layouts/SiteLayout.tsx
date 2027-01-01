@@ -1,6 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import SavedAt from '@/components/SavedAt';
+import { savedByName, versionKinds } from '@/lib/versions';
+import type { ShownVersion } from '@/types/inertia';
+
 interface Props {
     children: ReactNode;
     /** Leaves out the pages' links, for a screen that must not depend on them. */
@@ -15,7 +19,7 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
             {preview && (
                 <aside aria-label="Preview" className="border-b border-amber-300 bg-amber-50 text-sm text-amber-900">
                     <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 sm:px-6">
-                        <p>{previewNotice(preview)}</p>
+                        {preview.version ? <VersionNotice {...preview.version} /> : <p>{previewNotice(preview)}</p>}
                         {preview.editUrl && (
                             <Link href={preview.editUrl} className="font-medium underline underline-offset-4">
                                 Back to editor
@@ -51,6 +55,24 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
             </header>
             <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6">{children}</main>
         </div>
+    );
+}
+
+function VersionNotice({ kind, savedBy, savedAt, historyUrl, leftOut }: ShownVersion) {
+    return (
+        <>
+            <div className="min-w-0 break-words">
+                <p>
+                    Version of <SavedAt value={savedAt} /> by {savedByName(savedBy)}. {versionKinds[kind]}.
+                </p>
+                {leftOut.length > 0 && (
+                    <p>Left out, as it was deleted or can no longer be shown: {leftOut.join(', ')}.</p>
+                )}
+            </div>
+            <Link href={historyUrl} className="font-medium underline underline-offset-4">
+                Back to history
+            </Link>
+        </>
     );
 }
 

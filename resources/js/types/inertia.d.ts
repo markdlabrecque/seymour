@@ -1,4 +1,5 @@
 import '@inertiajs/core';
+import type { VersionKind } from '@/lib/versions';
 
 export interface SharedUser {
     id: number;
@@ -24,6 +25,17 @@ export interface BackupStatus {
     madeAt: string | null;
 }
 
+/** The earlier version of an entry that a page shows. */
+export interface ShownVersion {
+    kind: VersionKind;
+    /** The editor's current name; null once their account is deleted. */
+    savedBy: string | null;
+    savedAt: string;
+    historyUrl: string;
+    /** What the version held that is not drawn, such as an image deleted since. */
+    leftOut: string[];
+}
+
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
@@ -36,8 +48,8 @@ declare module '@inertiajs/core' {
             adminNav: AdminNavLink[] | null;
             /** Pages for the public header; absent on admin pages, null on a missed address. */
             siteNav?: SiteNavLink[] | null;
-            /** Present only on a preview of a public page: an editor's, or a shared link's with `shared`. `editUrl` only for signed-in editors. */
-            preview?: { editUrl?: string; held?: boolean; shared?: boolean };
+            /** Present only on a preview of a public page: an editor's, or a shared link's with `shared`, or an earlier version's with `version`. `editUrl` only for signed-in editors. */
+            preview?: { editUrl?: string; held?: boolean; shared?: boolean; version?: ShownVersion };
             /** The shown entry's edit form, only for signed-in editors on a public article or page. */
             editUrl?: string;
             /** The newest finished backup, only on admin pages for signed-in editors. */
