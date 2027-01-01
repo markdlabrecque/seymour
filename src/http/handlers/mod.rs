@@ -3,6 +3,7 @@ pub mod articles;
 pub mod feed;
 pub mod home;
 pub mod pages;
+pub mod previews;
 pub mod robots;
 pub mod search;
 pub mod sessions;

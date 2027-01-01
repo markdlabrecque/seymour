@@ -1,6 +1,7 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { useId, useState, type FormEvent } from 'react';
 
+import CopyPreviewLink from '@/components/admin/CopyPreviewLink';
 import SaveFailure from '@/components/admin/SaveFailure';
 import { useSaveFailure } from '@/components/admin/saveFailure';
 import { keepsForm } from '@/components/admin/useUnsavedWarning';
@@ -14,6 +15,8 @@ interface Props {
     /** Whether a live entry has held edits, which the preview then shows. */
     held: boolean;
     previewUrl: string | null;
+    /** Where the shared preview link is asked for, such as `/admin/articles/7/preview-link`. */
+    shareUrl: string;
     publication: Publication;
     unsaved: boolean;
     saving: boolean;
@@ -33,6 +36,7 @@ export default function PublicationControls({
     url,
     publicUrl,
     previewUrl,
+    shareUrl,
     held,
     publication,
     unsaved,
@@ -53,14 +57,17 @@ export default function PublicationControls({
 
     // A plain link: a new tab keeps the form, and its unsaved changes, in this one.
     const preview = previewUrl && (
-        <a
-            href={previewUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="text-sm text-ink/80 underline underline-offset-4"
-        >
-            Preview<span className="sr-only"> (opens in a new tab)</span>
-        </a>
+        <>
+            <a
+                href={previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm text-ink/80 underline underline-offset-4"
+            >
+                Preview<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <CopyPreviewLink url={shareUrl} />
+        </>
     );
 
     if (status === 'published') {

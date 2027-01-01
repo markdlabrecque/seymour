@@ -8,7 +8,7 @@ use laravel::validation::invalid;
 
 use super::entries;
 use crate::content::{self, ContentType, Fields, Publishable, Saver, Status, versions};
-use crate::models::{User, VersionKind};
+use crate::models::{PreviewLink, User, VersionKind};
 
 /// Registers a publishable content type's publication routes under `/{M::ADMIN_PATH}`.
 #[track_caller]
@@ -107,6 +107,10 @@ pub async fn destroy<M: Publishable>(
             update = update.set(M::published_at_column(), None::<Timestamp>);
         }
         update.await?;
+        // A link made for this draft or these held edits must not show the next draft.
+        if !never_live {
+            PreviewLink::of::<M>(*M::META.key.get(&entry)).delete().await?;
+        }
         Ok((never_live, overlay.gone))
     })
     .await?;

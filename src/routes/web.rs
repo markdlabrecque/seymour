@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::head::{Head, Robots};
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, articles, feed, home, pages, robots, search, sessions, sitemap};
+use crate::http::handlers::{admin, articles, feed, home, pages, previews, robots, search, sessions, sitemap};
 use crate::http::middleware::reject_signed_out_writes;
 use crate::models::{Article, Page, Tag};
 
@@ -18,6 +18,7 @@ pub const RESERVED: &[&str] = &[
     "hot",
     "login",
     "logout",
+    "preview",
     "search",
     // Kept free for a public-disk link.
     "storage",
@@ -33,6 +34,10 @@ pub fn routes(route: &mut Router) {
     route
         .get("/search", search::show)
         .with_head(Head::new().title("Search").robots([Robots::NoIndex, Robots::Follow]));
+    // Shared links to unpublished writing, readable without signing in.
+    route
+        .get("/preview/{token}", previews::show)
+        .with_head(Head::new().robots(Robots::None));
 
     // A page's slug can't hold a dot, so these names need no place in `RESERVED`.
     route.get("/feed.xml", feed::show);
@@ -72,6 +77,7 @@ pub fn routes(route: &mut Router) {
             admin::entry_publication::routes::<Article>(route);
             admin::entry_held_edit::routes::<Article>(route);
             admin::entry_options::routes::<Article>(route);
+            admin::entry_preview_link::routes::<Article>(route);
             route.get("/articles/{article}/preview", admin::article_preview::show);
             route.get("/articles/tags", admin::article_tags::index);
 
@@ -83,6 +89,7 @@ pub fn routes(route: &mut Router) {
             admin::entry_publication::routes::<Page>(route);
             admin::entry_held_edit::routes::<Page>(route);
             admin::entry_options::routes::<Page>(route);
+            admin::entry_preview_link::routes::<Page>(route);
             route.get("/pages/{page}/preview", admin::page_preview::show);
 
             admin::entries::routes::<Tag, _, _>(route, admin::entries::index::<Tag>);

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use super::fields_list::Fields;
 use super::versions::{self, Saver};
 use super::{AnyField, ContentType};
-use crate::models::{HeldEdit, VersionKind};
+use crate::models::{HeldEdit, PreviewLink, VersionKind};
 
 /// What a form opened on `entry` now is a copy of: the last change to the entry or to its held
 /// copy. Every write to either names it, so an older form is refused.
@@ -171,7 +171,7 @@ impl<M: ContentType> Fields<M> {
         .await
     }
 
-    /// Throws away `entry`'s held copy, if it has one.
+    /// Throws away `entry`'s held copy, if it has one, and ends the links that preview it.
     ///
     /// # Errors
     ///
@@ -180,7 +180,12 @@ impl<M: ContentType> Fields<M> {
     pub async fn discard(entry: &mut M, seen: Timestamp) -> laravel::Result<()> {
         db::transaction(async |_| {
             if let Some(held) = lock_as_seen(entry, seen).await? {
+                let held_id = held.id;
                 held.delete().await?;
+                PreviewLink::query()
+                    .filter(PreviewLink::held_edit_id.eq(Some(held_id)))
+                    .delete()
+                    .await?;
             }
             Ok(())
         })

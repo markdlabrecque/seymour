@@ -2,6 +2,7 @@ use laravel::auth::Auth;
 use laravel::db;
 use laravel::inertia;
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::json;
 
@@ -16,6 +17,7 @@ pub mod article_tags;
 pub mod entries;
 pub mod entry_held_edit;
 pub mod entry_options;
+pub mod entry_preview_link;
 pub mod entry_publication;
 pub mod media;
 pub mod media_entries;
@@ -29,26 +31,45 @@ pub async fn home(query: Query<entries::IndexQuery>) -> laravel::Result<inertia:
     entries::index::<Article>(query).await
 }
 
+/// Who a preview's bar speaks to.
+pub enum Bar {
+    /// A signed-in editor at the admin preview.
+    Editor,
+    /// Anyone holding a shared link; `edit_url` only for a signed-in editor.
+    Shared { edit_url: Option<String> },
+}
+
 /// Draws `entry`'s public page through `render`, with its held edits when it has them.
 ///
 /// The held edits are saved as a publish would save them, in a transaction that is always rolled
 /// back: the page is drawn from the same queries visitors get, and nothing of the save is kept.
-async fn preview<M: ContentType, T>(
+/// A shared preview of content that no longer passes validation is not found.
+pub(crate) async fn preview<M: ContentType, T>(
     mut entry: M,
+    bar: Bar,
     render: impl AsyncFnOnce(M) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
+    let shared = matches!(bar, Bar::Shared { .. });
     let overlay = Fields::<M>::with_held(&entry).await?;
     if overlay.held.is_none() {
-        share_preview_props(&entry, false)?;
+        if shared {
+            not_found_when_invalid(Fields::<M>::validate(overlay.values, Some(&entry)).await)?;
+        }
+        share_preview_props(&entry, bar, false)?;
         return render(entry).await;
     }
-    share_preview_props(&entry, true)?;
+    share_preview_props(&entry, bar, true)?;
 
     let mut transaction = db::begin().await?;
     let drawn = transaction
         .scope(async |_| {
             let seen = content::version(&entry).await?;
-            Fields::<M>::save(overlay.values, &mut entry, seen, None).await?;
+            let saved = Fields::<M>::save(overlay.values, &mut entry, seen, None).await;
+            if shared {
+                not_found_when_invalid(saved)?;
+            } else {
+                saved?;
+            }
             // Read here because the lazy prop is worked out after the rollback, without the edits.
             inertia::share("siteNav", pages::site_nav().await?)?;
             render(entry).await
@@ -58,15 +79,26 @@ async fn preview<M: ContentType, T>(
     drawn
 }
 
-/// What a preview adds to a public page: the bar's link back to the editor and whether it shows
-/// held edits, and the public header's links, which `HandleInertiaRequests` leaves out of admin
-/// addresses.
-fn share_preview_props<M: ContentType>(entry: &M, held: bool) -> laravel::Result<()> {
-    let preview = if held {
-        json!({ "editUrl": edit_url(entry), "held": true })
-    } else {
-        json!({ "editUrl": edit_url(entry) })
+fn not_found_when_invalid<T>(result: laravel::Result<T>) -> laravel::Result<()> {
+    match result {
+        Err(error) if error.is::<InvalidInput>() => Err(laravel::abort(404)),
+        Err(error) => Err(error),
+        Ok(_) => Ok(()),
+    }
+}
+
+/// What a preview adds to a public page: the bar's link back to the editor, whether it shows held
+/// edits and whether it is a shared link, and the public header's links, which
+/// `HandleInertiaRequests` leaves out of admin addresses.
+fn share_preview_props<M: ContentType>(entry: &M, bar: Bar, held: bool) -> laravel::Result<()> {
+    let mut preview = match bar {
+        Bar::Editor => json!({ "editUrl": edit_url(entry) }),
+        Bar::Shared { edit_url: None } => json!({ "shared": true }),
+        Bar::Shared { edit_url: Some(url) } => json!({ "shared": true, "editUrl": url }),
     };
+    if held {
+        preview["held"] = json!(true);
+    }
     inertia::share("preview", preview)?;
     inertia::share("siteNav", inertia::lazy(pages::site_nav))?;
     Ok(())

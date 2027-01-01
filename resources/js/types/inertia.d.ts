@@ -36,8 +36,8 @@ declare module '@inertiajs/core' {
             adminNav: AdminNavLink[] | null;
             /** Pages for the public header; absent on admin pages, null on a missed address. */
             siteNav?: SiteNavLink[] | null;
-            /** Present only on an editor's preview of a public page. */
-            preview?: { editUrl: string; held?: boolean };
+            /** Present only on a preview of a public page: an editor's, or a shared link's with `shared`. `editUrl` only for signed-in editors. */
+            preview?: { editUrl?: string; held?: boolean; shared?: boolean };
             /** The shown entry's edit form, only for signed-in editors on a public article or page. */
             editUrl?: string;
             /** The newest finished backup, only on admin pages for signed-in editors. */

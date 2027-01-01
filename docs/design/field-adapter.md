@@ -457,6 +457,7 @@ Slug::new(Self::slug, "Slug")
 | `login`, `logout` | Sessions |
 | `articles` | Article index and show |
 | `search` | The visitors' search page |
+| `preview` | Shared preview links under `/preview/` (section 6, Preview) |
 | `up` | Health check (`.health("/up")` in `src/app.rs`) |
 | `api` | API routes and the API fallback |
 | `broadcasting` | `POST /broadcasting/auth`, registered by `.channels(..)` |
@@ -475,7 +476,7 @@ Names with a dot, such as `favicon.ico`, `robots.txt` and `sitemap.xml`, can nev
 
 An entry with no matching route, such as `storage`, is allowed. The test only fails when a route or file is missing from the list.
 
-**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. A newly reserved name would silently hide a published page that has it. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page, as `reserve_search_address` does for `search`. Published slugs are locked in the admin, so its message gives the statement that changes one.
+**Pages already using a newly reserved name.** The test keeps the code and the list in step, but it can't see the database. A newly reserved name would silently hide a published page that has it. So the PR that reserves a new name also adds a migration that fails when any page already uses that slug, naming the page, as `reserve_search_address` does for `search` and `reserve_preview_address` for `preview`. Published slugs are locked in the admin, so its message gives the statement that changes one.
 
 ## 5. Adding a field type: worked example (Boolean, with Page)
 
@@ -526,6 +527,8 @@ pub trait Publishable: ContentType {
 - Both types lock their slug with `Slug::locked_when(Self::was_published)`. Article's `is_slug_locked` from Phase 1 is removed.
 
 **Preview.** `GET /admin/{articles,pages}/{id}/preview` shows a signed-in editor the saved entry as visitors would see it, published or not. Each type's public handler and its preview share one `render` function and page component. The preview adds a `preview` prop, which `SiteLayout` draws as a bar, and the public header's `siteNav`, which admin addresses otherwise don't get. `ContentType::preview_url` (default `None`) gives the edit form its link.
+
+**Shared preview links.** Beside Preview, "Copy preview link" posts to `/admin/{articles,pages}/{id}/preview-link`, which answers `{ "url": ... }`. The `preview_links` table keeps one row per draft or held copy: `entry_type` and `entry_id` as in `held_edits`, `held_edit_id` (null for a draft; no foreign key, so the row outlives a published copy) and a random 40-character `token`, unique. Copying again for the same draft or held copy returns the same row; a live entry without held edits is refused. `GET /preview/{token}` needs no sign-in and draws the same preview with the latest saved content, not a snapshot. It redirects to the entry's public page once what it previews is live: a draft link when the entry is live (a scheduled entry counts as a draft until its time), a held link when the entry's held copy is no longer that row. It is not found for an unknown token, a missing entry, a held link on an entry that isn't live, or content that no longer passes validation. Discarding held edits deletes their links, and a real unpublish deletes all of the entry's links, so a link never shows a later draft or held copy; cancelling a schedule and ordinary saves keep them (`keep` updates the held row in place). The `preview` prop is `{ shared: true, held? }`, with `editUrl` only for a signed-in editor, and the bar tells guests that anyone with the link can see the page; nothing on it names an admin address. The route sends `robots: none`; `robots.txt` doesn't block it, so search engines can read the noindex.
 
 ## 7. Moving Article across without regressions
 

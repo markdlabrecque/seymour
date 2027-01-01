@@ -5,5 +5,8 @@ use crate::http::handlers::pages;
 use crate::models::Page;
 
 pub async fn show(Bound(page): Bound<Page>) -> laravel::Result<InertiaPage> {
-    Box::pin(super::preview(page, async |page| pages::render(&page).await)).await
+    Box::pin(super::preview(page, super::Bar::Editor, async |page| {
+        pages::render(&page).await
+    }))
+    .await
 }
