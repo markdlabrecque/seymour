@@ -20,6 +20,7 @@ pub mod entry_held_edit;
 pub mod entry_options;
 pub mod entry_preview_link;
 pub mod entry_publication;
+pub mod entry_version_restore;
 pub mod entry_versions;
 pub mod media;
 pub mod media_entries;

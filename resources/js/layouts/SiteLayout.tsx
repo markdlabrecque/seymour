@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import RestoreVersion from '@/components/RestoreVersion';
 import SavedAt from '@/components/SavedAt';
 import { savedByName, versionKinds } from '@/lib/versions';
 import type { ShownVersion } from '@/types/inertia';
@@ -58,7 +59,7 @@ export default function SiteLayout({ children, fixedLinksOnly = false }: Props) 
     );
 }
 
-function VersionNotice({ kind, savedBy, savedAt, historyUrl, leftOut }: ShownVersion) {
+function VersionNotice({ kind, savedBy, savedAt, historyUrl, restoreUrl, updatedAt, leftOut }: ShownVersion) {
     return (
         <>
             <div className="min-w-0 break-words">
@@ -69,6 +70,7 @@ function VersionNotice({ kind, savedBy, savedAt, historyUrl, leftOut }: ShownVer
                     <p>Left out, as it was deleted or can no longer be shown: {leftOut.join(', ')}.</p>
                 )}
             </div>
+            <RestoreVersion url={restoreUrl} updatedAt={updatedAt} />
             <Link href={historyUrl} className="font-medium underline underline-offset-4">
                 Back to history
             </Link>

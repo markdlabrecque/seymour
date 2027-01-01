@@ -26,7 +26,7 @@ pub use self::held::{Change, Changes, Overlay, version};
 pub use self::pipeline::Decoded;
 pub use self::publication::{Publication, Publishable, State, Status};
 pub use self::schema::{ContentTypeProps, EntryProps, FieldConfig, FieldSchema, SCHEMA_VERSION};
-pub use self::versions::{Past, Saver};
+pub use self::versions::{Past, Restored, Saver};
 
 /// A model that editors manage through its [`fields`](Self::fields).
 ///
