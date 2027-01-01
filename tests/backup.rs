@@ -300,7 +300,7 @@ async fn a_damaged_or_failing_restore_leaves_the_site_as_it_was(_app: Applicatio
     fs::create_dir(&bin)?;
     fs::write(
         bin.join("mv"),
-        "#!/bin/sh\ncase $1 in *.restoring/*) exit 1 ;; esac\nexec /bin/mv \"$@\"\n",
+        "#!/bin/sh\ncase $1 in *.restoring/*) exit 1 ;; esac\nPATH=${PATH#*:}\nexec mv \"$@\"\n",
     )?;
     fs::set_permissions(bin.join("mv"), std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
     let mut command = site.script("restore");
