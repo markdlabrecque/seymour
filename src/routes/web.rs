@@ -81,6 +81,7 @@ pub fn routes(route: &mut Router) {
             route.get("/articles/{article}/preview", admin::article_preview::show);
             admin::entry_versions::routes::<Article>(route);
             route.get("/articles/{article}/versions/{version}", admin::article_version::show);
+            admin::entry_version_restore::routes::<Article>(route);
             route.get("/articles/tags", admin::article_tags::index);
 
             route
@@ -95,6 +96,7 @@ pub fn routes(route: &mut Router) {
             route.get("/pages/{page}/preview", admin::page_preview::show);
             admin::entry_versions::routes::<Page>(route);
             route.get("/pages/{page}/versions/{version}", admin::page_version::show);
+            admin::entry_version_restore::routes::<Page>(route);
 
             admin::entries::routes::<Tag, _, _>(route, admin::entries::index::<Tag>);
             admin::entry_publication::routes::<Tag>(route);

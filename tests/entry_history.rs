@@ -206,6 +206,8 @@ async fn a_saved_version_shows_what_the_article_said_then(app: Application) -> l
                 "savedBy": "Ada",
                 "savedAt": first.created_at,
                 "historyUrl": format!("/admin/articles/{}/versions", article.id),
+                "restoreUrl": format!("/admin/articles/{}/versions/{}/restore", article.id, first.id),
+                "updatedAt": app::content::version(&Article::find_or_fail(article.id).await?).await?,
                 "leftOut": [],
             } }),
         );

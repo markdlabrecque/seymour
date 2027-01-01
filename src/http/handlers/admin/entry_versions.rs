@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::edit_url;
-use crate::content::{ContentType, ContentTypeProps, Fields, Past};
+use crate::content::{self, ContentType, ContentTypeProps, Fields, Past};
 use crate::http::handlers::pages;
 use crate::models::{EntryVersion, User, VersionKind};
 use crate::support::page_links;
@@ -65,6 +65,7 @@ pub async fn index<M: ContentType>(Bound(entry): Bound<M>) -> laravel::Result<Pa
             contentType => ContentTypeProps::of::<M>(),
             entry => json!({ "id": M::META.key.get(&entry), "title": entry.title() }),
             editUrl => edit_url(&entry),
+            updatedAt => content::version(&entry).await?,
             historyUrl => history_url,
             versions => page.into_items(),
             links,
@@ -95,6 +96,7 @@ pub(super) async fn open<M: ContentType>(entry: M, id: u64) -> laravel::Result<P
     };
 
     let history_url = history_url(&entry);
+    let updated_at = content::version(&entry).await?;
     let past = Fields::<M>::past(entry, values).await?;
     inertia::share(
         "preview",
@@ -104,6 +106,8 @@ pub(super) async fn open<M: ContentType>(entry: M, id: u64) -> laravel::Result<P
                 "savedBy": saved_by,
                 "savedAt": version.created_at,
                 "historyUrl": history_url,
+                "restoreUrl": format!("{history_url}/{id}/restore"),
+                "updatedAt": updated_at,
                 "leftOut": past.gone,
             },
         }),

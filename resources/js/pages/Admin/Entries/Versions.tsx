@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import type { ContentType } from '@/components/fields/schema';
+import RestoreVersion from '@/components/RestoreVersion';
 import Pagination, { type PageLink } from '@/components/Pagination';
 import SavedAt from '@/components/SavedAt';
 import AdminLayout from '@/layouts/AdminLayout';
@@ -19,6 +20,8 @@ interface Props {
     entry: { id: number; title: string };
     editUrl: string;
     historyUrl: string;
+    /** The entry's version as this page loaded it, which a restore names. */
+    updatedAt: string;
     /** Newest first. */
     versions: Version[];
     links: PageLink[];
@@ -30,7 +33,7 @@ const kindColors: Record<VersionKind, string> = {
     published: 'bg-ok-soft text-ok',
 };
 
-export default function Versions({ contentType, entry, editUrl, historyUrl, versions, links }: Props) {
+export default function Versions({ contentType, entry, editUrl, historyUrl, updatedAt, versions, links }: Props) {
     return (
         <AdminLayout>
             <h1 className="text-2xl font-semibold tracking-tight">History</h1>
@@ -64,11 +67,14 @@ export default function Versions({ contentType, entry, editUrl, historyUrl, vers
                                 </Link>
                                 <p className="text-sm break-words text-muted">by {savedByName(version.savedBy)}</p>
                             </div>
-                            <span
-                                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${kindColors[version.kind]}`}
-                            >
-                                {versionKinds[version.kind]}
-                            </span>
+                            <div className="flex items-start gap-3">
+                                <span
+                                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${kindColors[version.kind]}`}
+                                >
+                                    {versionKinds[version.kind]}
+                                </span>
+                                <RestoreVersion url={`${historyUrl}/${version.id}/restore`} updatedAt={updatedAt} />
+                            </div>
                         </li>
                     ))}
                 </ul>

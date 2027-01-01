@@ -32,6 +32,10 @@ export interface ShownVersion {
     savedBy: string | null;
     savedAt: string;
     historyUrl: string;
+    /** Where the version is saved again, as a new version. */
+    restoreUrl: string;
+    /** The entry's version as this page loaded it, which a restore names. */
+    updatedAt: string;
     /** What the version held that is not drawn, such as an image deleted since. */
     leftOut: string[];
 }
